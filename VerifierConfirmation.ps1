@@ -2786,6 +2786,26 @@ function Invoke-ClassifierCourriel {
         return @{ EstConfirmation = $false; Confiance = 1.0; VerifierCorps = $false; TexteBrut = "DOMAINE EXCLU"; Exclu = $true }
     }
 
+    # Filtre rapide -- message tres court sans chiffres = accuse de reception
+    try {
+        $corpsComplet = $MailItem.Body
+        $premierMsg = $corpsComplet
+        $posFrom = $corpsComplet.IndexOf("`nFrom:")
+        if ($posFrom -lt 0) { $posFrom = $corpsComplet.IndexOf("`nDe :") }
+        if ($posFrom -lt 0) { $posFrom = $corpsComplet.IndexOf("`nDe:") }
+        if ($posFrom -gt 0) { $premierMsg = $corpsComplet.Substring(0, $posFrom) }
+        $premierMsg = $premierMsg -replace '(?s)Avertissement\s*:.*?trouver\s*!\s*', ''
+        $premierMsg = $premierMsg.Trim()
+        $motsPremierMsg = ($premierMsg -split '\s+' | Where-Object { $_.Length -gt 0 }).Count
+        $contientChiffres = $premierMsg -match '\d{2,}'
+        $nomsPJcourt = ($MailItem.Attachments | ForEach-Object { $_.FileName }) -join " "
+        $pjConfirmation = $nomsPJcourt -match '(?i)(order.?ack|confirmation|sales.?order|accus.+r.+ception)'
+        if ($motsPremierMsg -le 30 -and -not $contientChiffres -and -not $pjConfirmation -and $MailItem.Attachments.Count -eq 0) {
+            Write-Log "INFO  Filtre rapide : message court ($motsPremierMsg mots, pas de chiffres, pas de PJ) -- IGNORER : $($MailItem.Subject)"
+            return @{ EstConfirmation = $false; Confiance = 0.95; VerifierCorps = $false; TexteBrut = "DECISION: IGNORER`nCONFIANCE: 0.95`nRAISON: Message court sans donnees chiffrees ni PJ"; Exclu = $false }
+        }
+    } catch {}
+
     # Historique comme contexte seulement (pas comme filtre)
     $compteurs = Get-CompteursFournisseur $adresseExp
     $contexteHistorique = ""
@@ -2821,7 +2841,7 @@ IGNORER si le courriel correspond a une de ces categories :
 - Certificats (MTR), documents qualite, bons de livraison sans prix
 - Bons d'emballage (packing slips), bordereaux d'expedition, documents de transport
 - Transfert (FW/TR) ou reponse simple (Re:) a un PO Gromec SANS contenu de confirmation (pas de prix, pas de tableau, juste le PO original transfere ou un "bien recu" / "noted" / "we will review")
-- Simple accuse de reception du fournisseur : "merci bien recu", "thank you received", "noted", "we acknowledge receipt", "we got your PO" -- meme si le fournisseur repond a un courriel contenant le PO original avec des prix. Si le message le plus recent ne contient PAS de nouveaux prix/quantites du fournisseur, c'est IGNORER avec CONFIANCE >= 0.90
+- Simple accuse de reception ou reponse courte du fournisseur : "merci", "merci bien recu", "thank you", "noted", "ok", "we acknowledge receipt", "we got your PO", "bon de commande revise", "will do" -- meme si la CHAINE de courriels en-dessous contient le PO original avec des prix. SEUL le message le plus recent (en haut) compte : s'il ne contient PAS de nouveaux prix/quantites/tableau du fournisseur, c'est IGNORER avec CONFIANCE >= 0.90. Un message de moins de 30 mots sans chiffres est presque toujours un accuse de reception
 - Le courriel mentionne un numero de commande 9XXXXXX mais ne contient AUCUN prix, quantite ou tableau -- la simple presence d'un numero de commande ne suffit PAS a classifier comme confirmation
 
 CHAINE DE COURRIELS : le corps peut contenir des reponses empilees. Analyse le message le
