@@ -183,6 +183,21 @@ $FichierComportementCorps = Join-Path $DataFolder "comportement_corps.csv"
 $DossierCachePO = Join-Path $DataFolder "cache_po"
 if (-not (Test-Path $DossierCachePO)) { New-Item -ItemType Directory -Path $DossierCachePO -Force | Out-Null }
 
+# ── Configuration SAP DI API ─────────────────────────────────────────────────
+$Script:SAP_Server     = "NDB@hana:30013"
+$Script:SAP_DbType     = 9  # dst_HANADB
+$Script:SAP_UseTrusted = $false
+$Script:SAP_User       = ""
+$Script:SAP_Password   = ""
+$Script:SAP_DB_Prod    = "SAP_GROMEC_PROD"
+try {
+    if ($Config.sap_user)     { $Script:SAP_User     = [string]$Config.sap_user }
+    if ($Config.sap_password) { $Script:SAP_Password = [string]$Config.sap_password }
+    if ($Config.sap_db_prod)  { $Script:SAP_DB_Prod  = [string]$Config.sap_db_prod }
+} catch {}
+$Script:SAP_DB = $Script:SAP_DB_Prod
+# ──────────────────────────────────────────────────────────────────────────────
+
 # Nombre de confirmations identiques consecutives (par adresse exacte) avant que
 # le script applique automatiquement "verifier le corps" sans repasser par le
 # dialogue manuel. Une reponse contraire remet le compteur du cote oppose a zero
@@ -1150,6 +1165,149 @@ $prompt
     }
 }
 
+# ── Fonctions SAP DI API ─────────────────────────────────────────────────────
+function Connect-SAPVerif {
+    if ([string]::IsNullOrEmpty($Script:SAP_User) -or [string]::IsNullOrEmpty($Script:SAP_Password)) {
+        throw "Credentials SAP manquants dans config.json (sap_user, sap_password)"
+    }
+    try {
+        $diApiPaths = @(
+            "C:\Program Files\SAP\SAP Business One DI API\Interop.SAPbobsCOM.dll",
+            "C:\Program Files (x86)\SAP\SAP Business One DI API\Interop.SAPbobsCOM.dll",
+            "C:\Program Files\sap\Data Transfer Workbench\Interop.SAPbobsCOM.dll"
+        )
+        $loaded = $false
+        foreach ($p in $diApiPaths) {
+            if (Test-Path $p) { Add-Type -Path $p -ErrorAction SilentlyContinue; $loaded = $true; break }
+        }
+        if (-not $loaded) { [System.Reflection.Assembly]::LoadWithPartialName("Interop.SAPbobsCOM") | Out-Null }
+    } catch {}
+    $company = New-Object -ComObject SAPbobsCOM.Company
+    $company.Server       = $Script:SAP_Server
+    $company.DbServerType = $Script:SAP_DbType
+    $company.CompanyDB    = $Script:SAP_DB
+    $company.UserName     = $Script:SAP_User
+    $company.Password     = $Script:SAP_Password
+    $company.UseTrusted   = $Script:SAP_UseTrusted
+    $ret = $company.Connect()
+    if ($ret -ne 0) {
+        $errMsg = $company.GetLastErrorDescription()
+        $null = [System.Runtime.InteropServices.Marshal]::ReleaseComObject($company)
+        throw "Connexion SAP echouee ($ret) : $errMsg"
+    }
+    return $company
+}
+
+function Disconnect-SAPVerif {
+    param($Company)
+    if ($null -eq $Company) { return }
+    try { $Company.Disconnect() } catch {}
+    try { $null = [System.Runtime.InteropServices.Marshal]::ReleaseComObject($Company) } catch {}
+}
+
+function Get-ItemsCommandeSAP {
+    param([string]$NumeroBC)
+
+    if ([string]::IsNullOrEmpty($NumeroBC)) { return $null }
+
+    # Verifier le cache d'abord
+    $fichierCache = Join-Path $DossierCachePO "$NumeroBC.json"
+    if (Test-Path $fichierCache) {
+        $age = (Get-Date) - (Get-Item $fichierCache).LastWriteTime
+        if ($age.TotalDays -lt 30) {
+            try {
+                $cached = Get-Content $fichierCache -Raw | ConvertFrom-Json
+                $items = @($cached.Items | ForEach-Object {
+                    [PSCustomObject]@{
+                        LineNbr = [int]$_.LineNbr; Article = $_.Article; CodeManuf = $_.CodeManuf
+                        Desc = $_.Desc; Qty = [int]$_.Qty; Price = [double]$_.Price; RawLine = $_.RawLine
+                    }
+                })
+                Write-Audit "Extraction PO SAP (BC=$NumeroBC)" "SERVI DEPUIS LE CACHE local ($fichierCache) -- $($items.Count) article(s)."
+                return @{ Items = $items; Entete = $cached.Entete; Erreur = $null; Source = "CACHE" }
+            } catch {}
+        }
+    }
+
+    $company = $null
+    try {
+        $company = Connect-SAPVerif
+        $rs = $company.GetBusinessObject(300)  # BoRecordset
+
+        # Recuperer les lignes du PO
+        $bcNum = $NumeroBC -replace "[^\d]", ""
+        $sql = "SELECT T1.""LineNum"", T1.""ItemCode"", T1.""Dscription"", T1.""Quantity"", T1.""Price"", T0.""DocDate"", T0.""NumAtCard"", T0.""Comments"" FROM ""OPOR"" T0 INNER JOIN ""POR1"" T1 ON T0.""DocEntry"" = T1.""DocEntry"" WHERE T0.""DocNum"" = $bcNum ORDER BY T1.""LineNum"""
+        $rs.DoQuery($sql)
+
+        if ($rs.RecordCount -eq 0) {
+            Disconnect-SAPVerif $company
+            return @{ Items = @(); Entete = @{}; Erreur = "PO $NumeroBC introuvable dans SAP" }
+        }
+
+        $items = @()
+        $entete = @{}
+        $lineNbr = 1
+        while (-not $rs.EoF) {
+            if ($entete.Count -eq 0) {
+                $entete = @{
+                    dateDocument       = try { ([datetime]$rs.Fields.Item("DocDate").Value).ToString("yyyy-MM-dd") } catch { "" }
+                    conditionsPaiement = ""
+                    dateLivraison      = ""
+                    noCompteAchete     = ""
+                    fournisseurNom     = ""
+                    fournisseurAdresse1 = ""
+                    fournisseurAdresse2 = ""
+                    fournisseurPays    = ""
+                    fournisseurTel     = ""
+                    fournisseurAttention = ""
+                }
+            }
+            $items += [PSCustomObject]@{
+                LineNbr   = $lineNbr
+                Article   = [string]$rs.Fields.Item("ItemCode").Value
+                CodeManuf = ""
+                Desc      = [string]$rs.Fields.Item("Dscription").Value
+                Qty       = [int]$rs.Fields.Item("Quantity").Value
+                Price     = [double]$rs.Fields.Item("Price").Value
+                RawLine   = "SAP|$lineNbr|$([string]$rs.Fields.Item("ItemCode").Value)|$([string]$rs.Fields.Item("Dscription").Value)|$([int]$rs.Fields.Item("Quantity").Value)|$([double]$rs.Fields.Item("Price").Value)"
+            }
+            $lineNbr++
+            $rs.MoveNext()
+        }
+        $null = [System.Runtime.InteropServices.Marshal]::ReleaseComObject($rs)
+
+        # Recuperer le CodeManuf (SupCatNum) depuis OITM pour chaque article
+        foreach ($item in $items) {
+            try {
+                $rsM = $company.GetBusinessObject(300)
+                $sqlM = "SELECT ""SupCatNum"" FROM ""OITM"" WHERE ""ItemCode"" = '$($item.Article -replace "'", "''")'"
+                $rsM.DoQuery($sqlM)
+                if (-not $rsM.EoF) {
+                    $item.CodeManuf = [string]$rsM.Fields.Item("SupCatNum").Value
+                }
+                $null = [System.Runtime.InteropServices.Marshal]::ReleaseComObject($rsM)
+            } catch {}
+        }
+
+        Disconnect-SAPVerif $company
+
+        # Mettre en cache
+        if ($items.Count -gt 0) {
+            try {
+                @{ Items = $items; Entete = $entete } | ConvertTo-Json -Depth 5 | Set-Content $fichierCache -Encoding UTF8
+            } catch {}
+        }
+
+        Write-Audit "Extraction PO SAP (BC=$NumeroBC)" "SAP DI API -- $($items.Count) article(s) recupere(s)."
+        return @{ Items = $items; Entete = $entete; Erreur = $null; Source = "SAP" }
+    } catch {
+        Write-Log "WARN  Get-ItemsCommandeSAP echoue pour BC=$NumeroBC : $($_.Exception.Message)"
+        if ($null -ne $company) { Disconnect-SAPVerif $company }
+        return $null
+    }
+}
+# ──────────────────────────────────────────────────────────────────────────────
+
 function Get-ItemsCommandeGromec {
     param([string]$CheminPDF, [string]$NumeroBC = "")
 
@@ -2065,37 +2223,48 @@ function Invoke-TraiterComparaison {
             return
         }
 
-        $mailEnvoye = Find-CourrielEnvoyeCorrespondant $Namespace $MailConfirmation $numeroBC
-        if ($null -eq $mailEnvoye) {
-            $autresBC = @()
-            if ($bcGromec -ne "" -and $bcGromec -ne $numeroBC) { $autresBC += $bcGromec }
-            $tousBC = Get-TousNumerosBC "$sujet $($MailConfirmation.Body)"
-            foreach ($bc in $tousBC) {
-                if ($bc -ne $numeroBC -and $autresBC -notcontains $bc) { $autresBC += $bc }
+        # Strategie : SAP DI API d'abord, fallback Outlook Envoyes + PDF si SAP echoue
+        $resSAP = Get-ItemsCommandeSAP $numeroBC
+        if ($null -ne $resSAP -and $null -eq $resSAP.Erreur -and @($resSAP.Items).Count -gt 0) {
+            Write-Log "INFO  BC $numeroBC -- articles recuperes depuis SAP ($(@($resSAP.Items).Count) lignes)"
+            $itemsSAP = @($resSAP.Items)
+            $enteteSAP = $resSAP.Entete
+        } else {
+            if ($null -ne $resSAP -and $resSAP.Erreur) {
+                Write-Log "WARN  SAP echoue pour BC=$numeroBC : $($resSAP.Erreur) -- fallback Outlook/PDF"
+            } else {
+                Write-Log "WARN  SAP indisponible pour BC=$numeroBC -- fallback Outlook/PDF"
             }
-            foreach ($bcAlt in $autresBC) {
-                Write-Log "INFO  BC $numeroBC introuvable dans Envoyes, tentative avec BC alternatif=$bcAlt"
-                $mailEnvoye = Find-CourrielEnvoyeCorrespondant $Namespace $MailConfirmation $bcAlt
-                if ($null -ne $mailEnvoye) { $numeroBC = $bcAlt; break }
+            $mailEnvoye = Find-CourrielEnvoyeCorrespondant $Namespace $MailConfirmation $numeroBC
+            if ($null -eq $mailEnvoye) {
+                $autresBC = @()
+                if ($bcGromec -ne "" -and $bcGromec -ne $numeroBC) { $autresBC += $bcGromec }
+                $tousBC = Get-TousNumerosBC "$sujet $($MailConfirmation.Body)"
+                foreach ($bc in $tousBC) {
+                    if ($bc -ne $numeroBC -and $autresBC -notcontains $bc) { $autresBC += $bc }
+                }
+                foreach ($bcAlt in $autresBC) {
+                    Write-Log "INFO  BC $numeroBC introuvable dans Envoyes, tentative avec BC alternatif=$bcAlt"
+                    $mailEnvoye = Find-CourrielEnvoyeCorrespondant $Namespace $MailConfirmation $bcAlt
+                    if ($null -ne $mailEnvoye) { $numeroBC = $bcAlt; break }
+                }
             }
+            if ($null -eq $mailEnvoye) {
+                Write-JournalEntry $expediteur "AUCUNE_COMMANDE_TROUVEE" "BC recherche: $numeroBC"
+                Write-FirebaseEchec $MailConfirmation "AUCUNE_COMMANDE_TROUVEE" $numeroBC $nomFourn $HistoriqueId
+                return
+            }
+            $cheminCommande = Save-PremierePDF $mailEnvoye
+            if ($cheminCommande -eq "") {
+                Write-JournalEntry $expediteur "PIECE_JOINTE_PDF_MANQUANTE" "PDF commande Gromec introuvable"
+                Write-FirebaseEchec $MailConfirmation "PIECE_JOINTE_PDF_MANQUANTE_COMMANDE" $numeroBC $nomFourn $HistoriqueId
+                return
+            }
+            $resSAP = Get-ItemsCommandeGromec $cheminCommande $numeroBC
+            $itemsSAP = @($resSAP.Items)
+            $enteteSAP = $resSAP.Entete
+            Remove-Item $cheminCommande -Force -ErrorAction SilentlyContinue
         }
-        if ($null -eq $mailEnvoye) {
-            Write-JournalEntry $expediteur "AUCUNE_COMMANDE_TROUVEE" "BC recherche: $numeroBC"
-            Write-FirebaseEchec $MailConfirmation "AUCUNE_COMMANDE_TROUVEE" $numeroBC $nomFourn $HistoriqueId
-            return
-        }
-
-        $cheminCommande = Save-PremierePDF $mailEnvoye
-        if ($cheminCommande -eq "") {
-            Write-JournalEntry $expediteur "PIECE_JOINTE_PDF_MANQUANTE" "PDF commande Gromec introuvable"
-            Write-FirebaseEchec $MailConfirmation "PIECE_JOINTE_PDF_MANQUANTE_COMMANDE" $numeroBC $nomFourn $HistoriqueId
-            return
-        }
-
-        $resSAP = Get-ItemsCommandeGromec $cheminCommande $numeroBC
-        $itemsSAP = @($resSAP.Items)
-        $enteteSAP = $resSAP.Entete
-        Remove-Item $cheminCommande -Force -ErrorAction SilentlyContinue
 
         # Detection independante d'une date de livraison confirmee (best-effort,
         # ne bloque jamais le traitement principal, meme en cas d'echec).
@@ -2242,59 +2411,63 @@ function Invoke-TraiterComparaison {
             return
         }
 
-        $mailEnvoye = Find-CourrielEnvoyeCorrespondant $Namespace $MailConfirmation $numeroBC
-        if ($null -eq $mailEnvoye) {
-            $autresBC = @()
-            if ($bcGromec -ne "" -and $bcGromec -ne $numeroBC) { $autresBC += $bcGromec }
-            $tousBC = Get-TousNumerosBC "$sujet $($MailConfirmation.Body)"
-            foreach ($bc in $tousBC) {
-                if ($bc -ne $numeroBC -and $autresBC -notcontains $bc) { $autresBC += $bc }
+        # Strategie : SAP DI API d'abord, fallback Outlook Envoyes + PDF si SAP echoue
+        $resSAP = Get-ItemsCommandeSAP $numeroBC
+        if ($null -ne $resSAP -and $null -eq $resSAP.Erreur -and @($resSAP.Items).Count -gt 0) {
+            Write-Log "INFO  BC $numeroBC -- articles recuperes depuis SAP ($(@($resSAP.Items).Count) lignes)"
+            $itemsSAP = @($resSAP.Items)
+            $enteteSAP = $resSAP.Entete
+        } else {
+            if ($null -ne $resSAP -and $resSAP.Erreur) {
+                Write-Log "WARN  SAP echoue pour BC=$numeroBC : $($resSAP.Erreur) -- fallback Outlook/PDF"
+            } else {
+                Write-Log "WARN  SAP indisponible pour BC=$numeroBC -- fallback Outlook/PDF"
             }
-            foreach ($bcAlt in $autresBC) {
-                Write-Log "INFO  BC $numeroBC introuvable dans Envoyes, tentative avec BC alternatif=$bcAlt"
-                $mailEnvoye = Find-CourrielEnvoyeCorrespondant $Namespace $MailConfirmation $bcAlt
-                if ($null -ne $mailEnvoye) { $numeroBC = $bcAlt; break }
+            $mailEnvoye = Find-CourrielEnvoyeCorrespondant $Namespace $MailConfirmation $numeroBC
+            if ($null -eq $mailEnvoye) {
+                $autresBC = @()
+                if ($bcGromec -ne "" -and $bcGromec -ne $numeroBC) { $autresBC += $bcGromec }
+                $tousBC = Get-TousNumerosBC "$sujet $($MailConfirmation.Body)"
+                foreach ($bc in $tousBC) {
+                    if ($bc -ne $numeroBC -and $autresBC -notcontains $bc) { $autresBC += $bc }
+                }
+                foreach ($bcAlt in $autresBC) {
+                    Write-Log "INFO  BC $numeroBC introuvable dans Envoyes, tentative avec BC alternatif=$bcAlt"
+                    $mailEnvoye = Find-CourrielEnvoyeCorrespondant $Namespace $MailConfirmation $bcAlt
+                    if ($null -ne $mailEnvoye) { $numeroBC = $bcAlt; break }
+                }
             }
-        }
-        if ($null -eq $mailEnvoye) {
-            Write-JournalEntry $expediteur "AUCUNE_COMMANDE_TROUVEE" "BC recherche: $numeroBC"
-            Write-FirebaseEchec $MailConfirmation "AUCUNE_COMMANDE_TROUVEE" $numeroBC $nomFourn $HistoriqueId
-            Remove-Item $cheminConfirmation -Force -ErrorAction SilentlyContinue
-            return
-        }
-
-        $cheminCommande = Save-PremierePDF $mailEnvoye
-        if ($cheminCommande -eq "") {
-            Write-JournalEntry $expediteur "PIECE_JOINTE_PDF_MANQUANTE" "PDF commande Gromec introuvable"
-            Write-FirebaseEchec $MailConfirmation "PIECE_JOINTE_PDF_MANQUANTE_COMMANDE" $numeroBC $nomFourn $HistoriqueId
-            Remove-Item $cheminConfirmation -Force -ErrorAction SilentlyContinue
-            return
-        }
-
-        # Detection : le fournisseur a peut-etre simplement renvoye notre PROPRE
-        # PDF de commande, sans la moindre annotation -- comparer "sa
-        # confirmation" a notre PO reviendrait alors a se comparer a soi-meme
-        # (toujours OK, aucune verification reelle). On ne bloque QUE si les
-        # deux fichiers sont BYTE POUR BYTE identiques (un fournisseur qui
-        # annote/modifie le PDF, meme legerement, produit un fichier different
-        # et continue d'etre traite normalement).
-        $hashConfirmation = (Get-FileHash -Path $cheminConfirmation -Algorithm SHA256).Hash
-        $hashCommande = (Get-FileHash -Path $cheminCommande -Algorithm SHA256).Hash
-        if ($hashConfirmation -eq $hashCommande) {
-            Write-Audit "Detection PDF identique au PO envoye" "SHA256 identique entre la PJ du fournisseur et notre PO envoye -- le fournisseur a renvoye notre fichier tel quel, ce n'est pas une confirmation. Traitement abandonne."
-            Write-JournalEntry $expediteur "PDF_IDENTIQUE_AU_PO_ENVOYE" "Le fournisseur a renvoye notre propre PDF sans annotation"
-            Write-FirebaseEchec $MailConfirmation "PDF_IDENTIQUE_AU_PO_ENVOYE" $numeroBC $nomFourn $HistoriqueId
-            Remove-Item $cheminConfirmation -Force -ErrorAction SilentlyContinue
+            if ($null -eq $mailEnvoye) {
+                Write-JournalEntry $expediteur "AUCUNE_COMMANDE_TROUVEE" "BC recherche: $numeroBC"
+                Write-FirebaseEchec $MailConfirmation "AUCUNE_COMMANDE_TROUVEE" $numeroBC $nomFourn $HistoriqueId
+                Remove-Item $cheminConfirmation -Force -ErrorAction SilentlyContinue
+                return
+            }
+            $cheminCommande = Save-PremierePDF $mailEnvoye
+            if ($cheminCommande -eq "") {
+                Write-JournalEntry $expediteur "PIECE_JOINTE_PDF_MANQUANTE" "PDF commande Gromec introuvable"
+                Write-FirebaseEchec $MailConfirmation "PIECE_JOINTE_PDF_MANQUANTE_COMMANDE" $numeroBC $nomFourn $HistoriqueId
+                Remove-Item $cheminConfirmation -Force -ErrorAction SilentlyContinue
+                return
+            }
+            # Detection PDF identique
+            $hashConfirmation = (Get-FileHash -Path $cheminConfirmation -Algorithm SHA256).Hash
+            $hashCommande = (Get-FileHash -Path $cheminCommande -Algorithm SHA256).Hash
+            if ($hashConfirmation -eq $hashCommande) {
+                Write-Audit "Detection PDF identique au PO envoye" "SHA256 identique entre la PJ du fournisseur et notre PO envoye -- le fournisseur a renvoye notre fichier tel quel, ce n'est pas une confirmation. Traitement abandonne."
+                Write-JournalEntry $expediteur "PDF_IDENTIQUE_AU_PO_ENVOYE" "Le fournisseur a renvoye notre propre PDF sans annotation"
+                Write-FirebaseEchec $MailConfirmation "PDF_IDENTIQUE_AU_PO_ENVOYE" $numeroBC $nomFourn $HistoriqueId
+                Remove-Item $cheminConfirmation -Force -ErrorAction SilentlyContinue
+                Remove-Item $cheminCommande -Force -ErrorAction SilentlyContinue
+                return
+            }
+            $resSAP = Get-ItemsCommandeGromec $cheminCommande $numeroBC
+            $itemsSAP = @($resSAP.Items)
+            $enteteSAP = $resSAP.Entete
             Remove-Item $cheminCommande -Force -ErrorAction SilentlyContinue
-            return
         }
-
-        $resSAP = Get-ItemsCommandeGromec $cheminCommande $numeroBC
-        $itemsSAP = @($resSAP.Items)
-        $enteteSAP = $resSAP.Entete
 
         Remove-Item $cheminConfirmation -Force -ErrorAction SilentlyContinue
-        Remove-Item $cheminCommande -Force -ErrorAction SilentlyContinue
 
         # Detection independante d'une date de livraison confirmee (best-effort,
         # ne bloque jamais le traitement principal, meme en cas d'echec).
