@@ -1249,8 +1249,10 @@ function Get-ItemsCommandeSAP {
         $lineNbr = 1
         while (-not $rs.EoF) {
             if ($entete.Count -eq 0) {
+                $docDateStr = ""
+                try { $docDateStr = ([datetime]$rs.Fields.Item("DocDate").Value).ToString("yyyy-MM-dd") } catch {}
                 $entete = @{
-                    dateDocument       = try { ([datetime]$rs.Fields.Item("DocDate").Value).ToString("yyyy-MM-dd") } catch { "" }
+                    dateDocument       = $docDateStr
                     conditionsPaiement = ""
                     dateLivraison      = ""
                     noCompteAchete     = ""
