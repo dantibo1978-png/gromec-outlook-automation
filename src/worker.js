@@ -1,6 +1,80 @@
+const SESSION_DURATION = 30 * 24 * 60 * 60 * 1000; // 30 jours
+
+async function sha256(text) {
+  const data = new TextEncoder().encode(text);
+  const hash = await crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function createToken(env) {
+  const expires = Date.now() + SESSION_DURATION;
+  const payload = expires.toString();
+  const signature = await sha256(payload + ':' + env.AUTH_SECRET);
+  return payload + '.' + signature;
+}
+
+async function verifyToken(token, env) {
+  if (!token) return false;
+  const parts = token.split('.');
+  if (parts.length !== 2) return false;
+  const [payload, signature] = parts;
+  const expected = await sha256(payload + ':' + env.AUTH_SECRET);
+  if (signature !== expected) return false;
+  const expires = parseInt(payload);
+  return Date.now() < expires;
+}
+
+function getAuthCookie(request) {
+  const cookie = request.headers.get('Cookie') || '';
+  const match = cookie.match(/gromec_auth=([^;]+)/);
+  return match ? match[1] : null;
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+
+    // Endpoint de login - toujours accessible
+    if (url.pathname === '/api/auth' && request.method === 'POST') {
+      return handleAuth(request, env);
+    }
+
+    // Endpoint de logout
+    if (url.pathname === '/api/logout' && request.method === 'POST') {
+      return new Response('OK', {
+        headers: { 'Set-Cookie': 'gromec_auth=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0' }
+      });
+    }
+
+    // Vérifier si l'auth est configurée
+    if (env.DASHBOARD_PASSWORD_HASH && env.AUTH_SECRET) {
+      const token = getAuthCookie(request);
+      const valid = await verifyToken(token, env);
+
+      if (!valid) {
+        // Laisser passer les assets statiques du login (la page elle-même)
+        // mais le JS vérifiera /api/auth-check
+        if (url.pathname === '/api/auth-check') {
+          return new Response(JSON.stringify({ authenticated: false }), {
+            headers: { 'Content-Type': 'application/json' }
+          });
+        }
+        // Servir la page (le login screen est intégré dans index.html)
+        if (url.pathname === '/' || url.pathname === '/index.html' || url.pathname.match(/\.(css|js|ico|png|svg|woff2?)$/)) {
+          return env.ASSETS.fetch(request);
+        }
+        // Bloquer les API sans auth
+        return new Response(JSON.stringify({ error: 'Non authentifie' }), {
+          status: 401, headers: { 'Content-Type': 'application/json' }
+        });
+      }
+
+      if (url.pathname === '/api/auth-check') {
+        return new Response(JSON.stringify({ authenticated: true }), {
+          headers: { 'Content-Type': 'application/json' }
+        });
+      }
+    }
 
     if (url.pathname === '/api/fetch-pricelist' && request.method === 'POST') {
       return handleFetchPricelist(request);
@@ -13,6 +87,33 @@ export default {
     return env.ASSETS.fetch(request);
   }
 };
+
+async function handleAuth(request, env) {
+  const headers = { 'Content-Type': 'application/json' };
+  try {
+    if (!env.DASHBOARD_PASSWORD_HASH || !env.AUTH_SECRET) {
+      return new Response(JSON.stringify({ error: 'Authentification non configuree' }), { status: 500, headers });
+    }
+    const body = await request.json();
+    const { password } = body;
+    if (!password) {
+      return new Response(JSON.stringify({ error: 'Mot de passe requis' }), { status: 400, headers });
+    }
+    const hash = await sha256(password);
+    if (hash !== env.DASHBOARD_PASSWORD_HASH.toLowerCase()) {
+      return new Response(JSON.stringify({ error: 'Mot de passe incorrect' }), { status: 401, headers });
+    }
+    const token = await createToken(env);
+    return new Response(JSON.stringify({ ok: true }), {
+      headers: {
+        'Content-Type': 'application/json',
+        'Set-Cookie': `gromec_auth=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${30 * 24 * 60 * 60}`
+      }
+    });
+  } catch (e) {
+    return new Response(JSON.stringify({ error: e.message }), { status: 500, headers });
+  }
+}
 
 async function handleDetectColumns(request, env) {
   const headers = {

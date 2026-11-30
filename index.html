@@ -1088,6 +1088,19 @@
 </head>
 <body>
 
+<!-- LOGIN SCREEN -->
+<div id="loginScreen" style="display:none;position:fixed;inset:0;z-index:9999;background:var(--bg);align-items:center;justify-content:center;">
+  <div style="background:var(--panel);border:1px solid var(--rule);border-radius:16px;padding:40px;max-width:400px;width:90%;text-align:center;">
+    <h2 style="font-family:'Space Grotesk',sans-serif;margin:0 0 8px;font-size:24px;color:var(--text);">Gromec Dashboard</h2>
+    <p style="color:var(--muted);font-size:13px;margin:0 0 24px;">Entrez le mot de passe pour accéder au tableau de bord.</p>
+    <input id="loginPassword" type="password" placeholder="Mot de passe"
+      style="width:100%;box-sizing:border-box;padding:12px 16px;border-radius:8px;border:1px solid var(--rule);background:var(--panel-2);color:var(--text);font-family:'IBM Plex Mono',monospace;font-size:14px;margin-bottom:12px;"
+      autocomplete="current-password">
+    <div id="loginError" style="color:#ef4444;font-size:13px;margin-bottom:12px;display:none;"></div>
+    <button id="loginBtn" style="width:100%;padding:12px;border-radius:8px;border:none;background:#3b82f6;color:white;font-size:15px;font-weight:600;cursor:pointer;font-family:'Space Grotesk',sans-serif;">Connexion</button>
+  </div>
+</div>
+
 <!-- SIDEBAR -->
 <div class="panel-toggle sidebar-toggle-btn" id="sidebarToggle" onclick="togglePanel('sidebar')">▶</div>
 <nav class="sidebar" id="sidebarPanel">
@@ -1379,11 +1392,61 @@
 </div><!-- /app-content -->
 
 <script>
+// ── Authentification ──
+(async function checkAuth() {
+  try {
+    const r = await fetch('/api/auth-check');
+    const d = await r.json();
+    if (d.authenticated) {
+      document.getElementById('loginScreen').style.display = 'none';
+      return;
+    }
+  } catch(e) {
+    // auth-check n'existe pas = pas d'auth configuree
+    document.getElementById('loginScreen').style.display = 'none';
+    return;
+  }
+  // Afficher le login
+  const ls = document.getElementById('loginScreen');
+  ls.style.display = 'flex';
+  const inp = document.getElementById('loginPassword');
+  const btn = document.getElementById('loginBtn');
+  const err = document.getElementById('loginError');
+
+  async function doLogin() {
+    const pw = inp.value;
+    if (!pw) { err.textContent = 'Entrez un mot de passe.'; err.style.display = 'block'; return; }
+    btn.disabled = true; btn.textContent = 'Connexion...';
+    try {
+      const r = await fetch('/api/auth', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ password: pw })
+      });
+      const d = await r.json();
+      if (d.ok) {
+        ls.style.display = 'none';
+      } else {
+        err.textContent = d.error || 'Mot de passe incorrect';
+        err.style.display = 'block';
+        btn.disabled = false; btn.textContent = 'Connexion';
+      }
+    } catch(e) {
+      err.textContent = 'Erreur de connexion.';
+      err.style.display = 'block';
+      btn.disabled = false; btn.textContent = 'Connexion';
+    }
+  }
+  btn.addEventListener('click', doLogin);
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
+  inp.focus();
+})();
+
 const FIREBASE_URL = "https://gromec-outlook-vba-default-rtdb.firebaseio.com/";
 
 // Mis a jour manuellement a chaque push de code sur GitHub (pas les donnees)
-const DERNIERE_MAJ_CODE = "2026-11-28 10:05";
-const DERNIERE_MAJ_PR = "PR #203";
+const DERNIERE_MAJ_CODE = "2026-11-30 07:30";
+const DERNIERE_MAJ_PR = "PR #208";
 document.addEventListener('drop', e => e.preventDefault());
 document.addEventListener('DOMContentLoaded', () => {
   const majEl = document.getElementById('derniereMaj');
