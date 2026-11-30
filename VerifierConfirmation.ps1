@@ -3066,6 +3066,7 @@ function Invoke-TraiterNouveauCourriel {
     $convID = $MailItem.ConversationID
     if (-not $ForcerTraitement) {
         if (Test-ConversationTraitee $convID) { return }
+        Set-ConversationTraitee $convID
     }
 
     # Point 3 : skip si deja classifie (categorie verte ou rouge)
