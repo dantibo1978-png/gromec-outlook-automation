@@ -2802,7 +2802,12 @@ TRAITER UNIQUEMENT si le courriel est une VRAIE confirmation de commande contena
 - Un PDF "Order Acknowledgement", "Sales Order", "Accuse de reception", "Confirmation" avec des prix/quantites
 - Le fournisseur confirme avoir recu/traite une commande Gromec (numero 9XXXXXX) ET fournit un tableau de prix ou quantites
 - Un tableau de lignes de commande (items, prix, quantites) dans le corps OU une piece jointe PDF
-- Le fournisseur demande une action liee a une commande (PO revise, prix a confirmer, "order on hold")
+ACTION_REQUISE : le fournisseur demande une action/decision a Gromec AVANT de traiter la commande :
+- Ecart de quantite ("qty discrepancy", "quantity differs")
+- Prix a confirmer ("please confirm pricing", "price difference")
+- PO revise requis ("revised PO required", "order on hold")
+- Probleme bloquant ("await your confirmation to proceed", "need your approval")
+=> DECISION=TRAITER + QTYPE=ACTION_REQUISE (pas CONFIRMATION)
 
 IMPORTANT : la presence d'un numero de commande, d'un nom de fournisseur ou du mot "commande"/"order" ne suffit PAS. Il faut des DONNEES CHIFFREES (prix, quantites, montants) pour classifier TRAITER.
 
@@ -2823,6 +2828,7 @@ plus recent (en haut). Le reste sert de contexte pour identifier le numero de co
 $(if ($correctionsClassif -ne "") { "`nCORRECTIONS DE L'UTILISATEUR (erreurs passees a eviter) :`n$correctionsClassif`n" })
 Reponds EXACTEMENT en ce format (rien d'autre) :
 DECISION: TRAITER/IGNORER
+QTYPE: CONFIRMATION/ACTION_REQUISE
 CONFIANCE: 0.00 a 1.00
 SOURCE: PDF/CORPS
 RAISON: une phrase courte expliquant ta decision
@@ -2887,14 +2893,18 @@ RAISON: une phrase courte expliquant ta decision
             $texte = ($rep.content | Where-Object { $_.type -eq "text" } | Select-Object -First 1).text
 
             $decision  = if ($texte -match "DECISION:\s*(TRAITER|IGNORER)") { $Matches[1] } else { "TRAITER" }
+            $qtype     = if ($texte -match "QTYPE:\s*(CONFIRMATION|ACTION_REQUISE)") { $Matches[1] } else { "CONFIRMATION" }
             $confiance = if ($texte -match "CONFIANCE:\s*([\d.]+)")         { [double]$Matches[1] } else { 0.5 }
             $source    = if ($texte -match "SOURCE:\s*(PDF|CORPS)")         { $Matches[1] } else { "PDF" }
             $raison    = if ($texte -match "RAISON:\s*(.+)")               { $Matches[1].Trim() } else { "" }
             $estConf   = ($decision -eq "TRAITER")
+            $poRevise  = ($qtype -eq "ACTION_REQUISE")
 
-            Write-Audit "Classification (Claude Sonnet)" "--- PROMPT UTILISATEUR ---`n$usrPrompt`n`n--- REPONSE BRUTE ---`n$texte`n`n--- INTERPRETATION ---`nDECISION=$decision  CONFIANCE=$confiance  SOURCE=$source`nRAISON=$raison`n=> EstConfirmation=$estConf"
+            Write-Audit "Classification (Claude Sonnet)" "--- PROMPT UTILISATEUR ---`n$usrPrompt`n`n--- REPONSE BRUTE ---`n$texte`n`n--- INTERPRETATION ---`nDECISION=$decision  QTYPE=$qtype  CONFIANCE=$confiance  SOURCE=$source`nRAISON=$raison`n=> EstConfirmation=$estConf  PoReviseRequis=$poRevise"
 
-            return @{ EstConfirmation = $estConf; Confiance = $confiance; VerifierCorps = ($source -eq "CORPS"); TexteBrut = $texte; Exclu = $false; PoReviseRequis = $false }
+            if ($poRevise) { Write-Log "INFO  Classificateur : ACTION_REQUISE detecte -- le fournisseur demande une action a Gromec" }
+
+            return @{ EstConfirmation = $estConf; Confiance = $confiance; VerifierCorps = ($source -eq "CORPS"); TexteBrut = $texte; Exclu = $false; PoReviseRequis = $poRevise }
         } catch {
             if ($tentative -eq 3) {
                 return @{ EstConfirmation = $false; Confiance = 0.0; VerifierCorps = $false; TexteBrut = "ERREUR: $($_.Exception.Message)"; Exclu = $false }
@@ -3346,7 +3356,35 @@ function Invoke-TraiterNouveauCourriel {
             $motsClesSujet = $true
         }
 
-        if ($analyse.EstConfirmation) {
+        if ($analyse.EstConfirmation -and $Script:PoReviseRequis) {
+            # Sonnet dit TRAITER + ACTION_REQUISE : le fournisseur demande une action
+            Set-PrefixeSujet $MailItem "[ACT $pctAffiche%]"
+            Write-Log "INFO  ACTION_REQUISE ($pctAffiche%) : $($MailItem.Subject)"
+            $numeroBCact = Get-NumeroBC "$($MailItem.Subject) $($MailItem.Body)"
+            $dateRecueAct = try { $MailItem.ReceivedTime.ToString("yyyy-MM-ddTHH:mm:ss") } catch { (Get-Date -Format "yyyy-MM-ddTHH:mm:ss") }
+            $entreeACT = @{
+                date           = $dateRecueAct
+                fournisseur    = $adresseExp
+                sujet          = $MailItem.Subject
+                statut         = "ACTION_REQUISE"
+                numeroCommande = $numeroBCact
+                entryID        = $MailItem.EntryID
+                storeID        = $MailItem.Parent.StoreID
+                articles       = @()
+                poReviseRequis = $true
+                actionRequise  = $true
+                resolu         = $false
+                syncedResolu   = $false
+            }
+            try {
+                $jsonBody = $entreeACT | ConvertTo-Json -Depth 10 -Compress
+                Invoke-RestMethod -Uri "${FirebaseUrl}gromec_vba/historique.json" -Method Post -Body $jsonBody -ContentType "application/json; charset=utf-8" -TimeoutSec 15 | Out-Null
+            } catch {}
+            Save-SiContientBC $MailItem
+            if (-not $ForcerTraitement) { Set-ConversationTraitee $convID }
+            return
+
+        } elseif ($analyse.EstConfirmation) {
             # Sonnet dit TRAITER
             $estConfirmation = $true
             $verifierCorps   = $analyse.VerifierCorps
