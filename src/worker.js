@@ -101,7 +101,7 @@ async function handleAuth(request, env) {
     }
     const hash = await sha256(password);
     if (hash !== env.DASHBOARD_PASSWORD_HASH.toLowerCase()) {
-      return new Response(JSON.stringify({ error: 'Mot de passe incorrect', debug_hash: hash, debug_expected: env.DASHBOARD_PASSWORD_HASH.toLowerCase().substring(0,10) + '...' }), { status: 401, headers });
+      return new Response(JSON.stringify({ error: 'Mot de passe incorrect' }), { status: 401, headers });
     }
     const token = await createToken(env);
     return new Response(JSON.stringify({ ok: true }), {
