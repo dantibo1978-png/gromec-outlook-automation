@@ -2821,6 +2821,7 @@ IGNORER si le courriel correspond a une de ces categories :
 - Certificats (MTR), documents qualite, bons de livraison sans prix
 - Bons d'emballage (packing slips), bordereaux d'expedition, documents de transport
 - Transfert (FW/TR) ou reponse simple (Re:) a un PO Gromec SANS contenu de confirmation (pas de prix, pas de tableau, juste le PO original transfere ou un "bien recu" / "noted" / "we will review")
+- Simple accuse de reception du fournisseur : "merci bien recu", "thank you received", "noted", "we acknowledge receipt", "we got your PO" -- meme si le fournisseur repond a un courriel contenant le PO original avec des prix. Si le message le plus recent ne contient PAS de nouveaux prix/quantites du fournisseur, c'est IGNORER avec CONFIANCE >= 0.90
 - Le courriel mentionne un numero de commande 9XXXXXX mais ne contient AUCUN prix, quantite ou tableau -- la simple presence d'un numero de commande ne suffit PAS a classifier comme confirmation
 
 CHAINE DE COURRIELS : le corps peut contenir des reponses empilees. Analyse le message le
@@ -3358,28 +3359,10 @@ function Invoke-TraiterNouveauCourriel {
 
         if ($analyse.EstConfirmation -and $Script:PoReviseRequis) {
             # Sonnet dit TRAITER + ACTION_REQUISE : le fournisseur demande une action
+            # On marque l'email [ACT] mais on ne cree PAS d'entree Firebase vide
+            # L'utilisateur verra le prefixe dans Outlook et pourra agir
             Set-PrefixeSujet $MailItem "[ACT $pctAffiche%]"
             Write-Log "INFO  ACTION_REQUISE ($pctAffiche%) : $($MailItem.Subject)"
-            $numeroBCact = Get-NumeroBC "$($MailItem.Subject) $($MailItem.Body)"
-            $dateRecueAct = try { $MailItem.ReceivedTime.ToString("yyyy-MM-ddTHH:mm:ss") } catch { (Get-Date -Format "yyyy-MM-ddTHH:mm:ss") }
-            $entreeACT = @{
-                date           = $dateRecueAct
-                fournisseur    = $adresseExp
-                sujet          = $MailItem.Subject
-                statut         = "ACTION_REQUISE"
-                numeroCommande = $numeroBCact
-                entryID        = $MailItem.EntryID
-                storeID        = $MailItem.Parent.StoreID
-                articles       = @()
-                poReviseRequis = $true
-                actionRequise  = $true
-                resolu         = $false
-                syncedResolu   = $false
-            }
-            try {
-                $jsonBody = $entreeACT | ConvertTo-Json -Depth 10 -Compress
-                Invoke-RestMethod -Uri "${FirebaseUrl}gromec_vba/historique.json" -Method Post -Body $jsonBody -ContentType "application/json; charset=utf-8" -TimeoutSec 15 | Out-Null
-            } catch {}
             Save-SiContientBC $MailItem
             if (-not $ForcerTraitement) { Set-ConversationTraitee $convID }
             return
