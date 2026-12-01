@@ -141,6 +141,12 @@ try {
     $b7 = $wsRes.Buttons().Add($wsRes.Range("J1").Left + 550, 2, 160, 26)
     $b7.Text = "Annuler derniere modif"
     $b7.OnAction = "AnnulerDerniereModif"
+    $b8 = $wsArt.Buttons().Add($wsArt.Range("J1").Left + 550, 2, 180, 26)
+    $b8.Text = "Corriger prix incoherents"
+    $b8.OnAction = "CorrigerIncoherentsArticle"
+    $b9 = $wsRes.Buttons().Add($wsRes.Range("J1").Left + 720, 2, 180, 26)
+    $b9.Text = "Corriger prix incoherents"
+    $b9.OnAction = "CorrigerIncoherentsVentesPerte"
 } catch {
     Write-Host "Boutons non crees (utiliser Alt+F8): $($_.Exception.Message)"
 }
@@ -651,7 +657,7 @@ Private Sub LancerAnalyse(ws As Worksheet, parArticle As Boolean, Optional silen
             rng.Sort Key1:=ws.Cells(ROW_HDR, 25), Order1:=xlDescending, Header:=xlYes
         End If
         ' Devise etrangere en orange, prix < cout retenu en rouge
-        Dim r As Long, dv As String, nSous As Long, nMin As Long
+        Dim r As Long, dv As String, nSous As Long, nMin As Long, nIncoh As Long
         For r = ROW_HDR + 1 To lastRow
             dv = Trim(CStr(ws.Cells(r, 18).Value))
             If CStr(ws.Cells(r, 25).Value) <> "" Then nMin = nMin + 1
@@ -664,6 +670,7 @@ Private Sub LancerAnalyse(ws As Worksheet, parArticle As Boolean, Optional silen
             End If
         Next r
         If parArticle Then ColorerFamilles ws, ROW_HDR + 1, lastRow
+        nIncoh = MarquerIncoherents(ws, ROW_HDR + 1, lastRow)
         If parArticle Then EnteteArticle ws, ROW_HDR + 1, lastRow
         ' Format date applique en VBA (NumberFormat via PowerShell = interprete en francais)
         ws.Range(ws.Cells(ROW_HDR + 1, 15), ws.Cells(lastRow, 16)).NumberFormat = "yyyy-mm-dd"
@@ -687,7 +694,7 @@ Private Sub LancerAnalyse(ws As Worksheet, parArticle As Boolean, Optional silen
     End If
 
     ws.Cells(4, 1).Value = IIf(parArticle, total & " prix (" & nMin & " sous profit min " & pct & "%)", total & " prix sous cout +" & pct & "%") & "  |  Listes: " & n1 & "  Speciaux: " & n2 & _
-        "  Periodes: " & n3 & "  Quantites: " & n4 & "  |  A perte: " & nSous & "  |  " & filtreTxt & _
+        "  Periodes: " & n3 & "  Quantites: " & n4 & "  |  A perte: " & nSous & "  |  Prix incoherents (violet): " & nIncoh & "  |  " & filtreTxt & _
         "  |  " & Format(Now, "yyyy-mm-dd hh:nn")
     ws.Cells(4, 1).Font.Bold = True
 
@@ -994,6 +1001,115 @@ End Sub
 ' Onglet Ventes a perte : meme chose (prix des listes liees recalcule)
 Public Sub AppliquerModifsVentesPerte()
     AppliquerModifs ThisWorkbook.Sheets("Ventes a perte"), True
+End Sub
+
+' Ligne a facteur (Prix Net = N) dont le prix ne correspond pas a Prix base x Facteur
+Private Function EstIncoherent(ws As Worksheet, r As Long) As Boolean
+    If CStr(ws.Cells(r, 1).Value) <> "Liste de prix" Then Exit Function
+    If UCase(Trim(CStr(ws.Cells(r, 19).Value))) <> "N" Then Exit Function
+    Dim b As Double, f As Double, p As Double
+    b = Num(ws.Cells(r, 8).Value2): f = Num(ws.Cells(r, 7).Value2): p = Num(ws.Cells(r, 9).Value2)
+    If b <= 0 Or f <= 0 Then Exit Function
+    EstIncoherent = Abs(p - Round(b * f, 2)) > 0.005
+End Function
+
+' Marque en violet les prix incoherents (colonne I). Retourne le nombre.
+Private Function MarquerIncoherents(ws As Worksheet, r1 As Long, r2 As Long) As Long
+    Dim r As Long
+    For r = r1 To r2
+        If EstIncoherent(ws, r) Then
+            ws.Cells(r, 9).Interior.Color = RGB(204, 153, 255)
+            MarquerIncoherents = MarquerIncoherents + 1
+        End If
+    Next r
+End Function
+
+' ==========================================
+'  CORRIGER LES PRIX INCOHERENTS : prix = prix base (SAP) x facteur, sans changer Lie a / facteur
+'  + prix des listes liees, avec sauvegarde pour annulation
+' ==========================================
+Public Sub CorrigerIncoherentsArticle()
+    CorrigerIncoherents ThisWorkbook.Sheets("Recherche article")
+End Sub
+
+Public Sub CorrigerIncoherentsVentesPerte()
+    CorrigerIncoherents ThisWorkbook.Sheets("Ventes a perte")
+End Sub
+
+Private Sub CorrigerIncoherents(ws As Worksheet)
+    Dim lastRow As Long: lastRow = ws.Cells(ws.Rows.Count, 3).End(xlUp).Row
+    If lastRow <= ROW_HDR Then MsgBox "Aucun resultat. Faire une recherche d'abord.", vbExclamation: Exit Sub
+    Dim r As Long, nb As Long, arts() As String, listes() As Long, lies() As Long, resumeTxt As String
+    ReDim arts(1 To lastRow): ReDim listes(1 To lastRow): ReDim lies(1 To lastRow)
+    For r = ROW_HDR + 1 To lastRow
+        If Not ws.Rows(r).Hidden Then
+            If EstIncoherent(ws, r) Then
+                nb = nb + 1
+                arts(nb) = CStr(ws.Cells(r, 3).Value): listes(nb) = CLng(ws.Cells(r, 5).Value): lies(nb) = CLng(Num(ws.Cells(r, 6).Value2))
+                If nb <= 25 Then resumeTxt = resumeTxt & vbCrLf & arts(nb) & "  liste " & listes(nb) & ": " & _
+                    Format(Num(ws.Cells(r, 9).Value2), "0.00") & " -> " & Format(Round(Num(ws.Cells(r, 8).Value2) * Num(ws.Cells(r, 7).Value2), 2), "0.00")
+            End If
+        End If
+    Next r
+    If nb = 0 Then MsgBox "Aucun prix incoherent (violet) dans les lignes visibles.", vbInformation: Exit Sub
+    If nb > 25 Then resumeTxt = resumeTxt & vbCrLf & "... et " & (nb - 25) & " autres"
+    If MsgBox(nb & " prix a recalculer (prix base x facteur, Lie a et facteur inchanges):" & resumeTxt & vbCrLf & vbCrLf & _
+              "Les listes liees seront aussi recalculees." & vbCrLf & vbCrLf & "CONFIRMER?", vbYesNo + vbQuestion, "Corriger prix") <> vbYes Then Exit Sub
+
+    Application.StatusBar = "Connexion SAP..."
+    Dim co As Object: Set co = ConnectSAP()
+    If co Is Nothing Then Application.StatusBar = False: Exit Sub
+
+    Dim fso As Object, fU As Object
+    Set fso = CreateObject("Scripting.FileSystemObject")
+    Set fU = fso.CreateTextFile(UndoPath(), True)
+    fU.WriteLine "# " & Format(Now, "yyyy-mm-dd hh:nn:ss") & " " & mSapUser
+    fU.WriteLine "@" & ws.Name
+    mSkipManuel = 0
+
+    Dim k As Long, ok As Long, ko As String, nCasc As Long, nc As Long, rs As Object, a As String
+    For k = 1 To nb
+        Application.StatusBar = "Correction " & k & "/" & nb & " - " & arts(k) & " liste " & listes(k)
+        a = Replace(arts(k), "'", "''")
+        On Error Resume Next
+        Set rs = RunQuery(co, "SELECT " & PrixBaseSQL(lies(k)) & " AS ""PB"" FROM ""ITM1"" T0" & _
+            " WHERE T0.""ItemCode"" = '" & a & "' AND T0.""PriceList"" = " & listes(k))
+        If Err.Number <> 0 Then
+            ko = ko & vbCrLf & arts(k) & " liste " & listes(k) & ": " & Err.Description: Err.Clear
+        ElseIf Num(GF(rs, "PB")) <= 0 Then
+            ko = ko & vbCrLf & arts(k) & " liste " & listes(k) & ": prix de base = 0, non modifie"
+        Else
+            SauverAncien co, fU, arts(k), listes(k)
+            If Err.Number <> 0 Then
+                ko = ko & vbCrLf & arts(k) & " liste " & listes(k) & ": sauvegarde impossible, non modifie": Err.Clear
+            Else
+                RunQuery co, "UPDATE ""ITM1"" AS T0 SET ""Price"" = ROUND(" & PrixBaseSQL(lies(k)) & " * T0.""Factor"", 2)" & _
+                    " WHERE T0.""ItemCode"" = '" & a & "' AND T0.""PriceList"" = " & listes(k) & _
+                    " AND T0.""BasePLNum"" = " & lies(k) & " AND IFNULL(T0.""Ovrwritten"", 'N') <> 'Y'"
+                If Err.Number <> 0 Then
+                    ko = ko & vbCrLf & arts(k) & " liste " & listes(k) & ": " & Err.Description: Err.Clear
+                Else
+                    ok = ok + 1
+                    WriteLog "CORRIGE " & arts(k) & " liste " & listes(k) & " = base " & lies(k) & " x facteur"
+                    nc = 0
+                    nc = Cascade(co, fU, arts(k), listes(k))
+                    If Err.Number <> 0 Then ko = ko & vbCrLf & arts(k) & " listes liees a " & listes(k) & ": " & Err.Description: Err.Clear
+                    nCasc = nCasc + nc
+                End If
+            End If
+        End If
+        On Error GoTo 0
+    Next k
+    fU.Close
+    On Error Resume Next
+    co.Disconnect: Set co = Nothing
+    On Error GoTo 0
+    Application.StatusBar = False
+
+    MsgBox ok & " prix corriges." & vbCrLf & nCasc & " recalcul(s) de listes liees." & _
+        IIf(ko <> "", vbCrLf & vbCrLf & "Erreurs:" & ko, "") & vbCrLf & vbCrLf & _
+        "Bouton 'Annuler derniere modif' pour revenir en arriere.", IIf(ko = "", vbInformation, vbExclamation), "Corriger prix"
+    LancerAnalyse ws, (ws.Name = "Recherche article"), True
 End Sub
 
 Private Sub AppliquerModifs(ws As Worksheet, avecCascade As Boolean)
