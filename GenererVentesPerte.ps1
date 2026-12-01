@@ -527,6 +527,12 @@ Private Sub LancerAnalyse(ws As Worksheet, parArticle As Boolean, Optional silen
         ws.Range(ws.Cells(ROW_HDR + 1, 1), ws.Cells(lr, NB_COLS)).Font.Bold = False
         ws.Range(ws.Cells(ROW_HDR + 1, 1), ws.Cells(lr, NB_COLS)).IndentLevel = 0
     End If
+    If parArticle Then
+        ' Remettre l'affichage complet (colonnes B-C-D) avant la nouvelle recherche
+        ws.Range("C:D").EntireColumn.Hidden = False
+        ws.Cells(ROW_HDR, 2).Value = "Groupe"
+        ws.Cells(1, 1).Value = "RECHERCHE PAR ARTICLE - Prix de vente < Cout retenu"
+    End If
 
     ' --- Morceaux SQL communs ---
     Dim selItem As String, joinItem As String, wBase As String, wLst As String
@@ -631,6 +637,7 @@ Private Sub LancerAnalyse(ws As Worksheet, parArticle As Boolean, Optional silen
             End If
         Next r
         If parArticle Then ColorerFamilles ws, ROW_HDR + 1, lastRow
+        If parArticle Then EnteteArticle ws, ROW_HDR + 1, lastRow
         ' Format date applique en VBA (NumberFormat via PowerShell = interprete en francais)
         ws.Range(ws.Cells(ROW_HDR + 1, 13), ws.Cells(lastRow, 14)).NumberFormat = "yyyy-mm-dd"
         ws.Range(ws.Cells(ROW_HDR + 1, 22), ws.Cells(lastRow, 22)).NumberFormat = "yyyy-mm-dd"
@@ -675,6 +682,20 @@ CleanAVP:
     Application.ScreenUpdating = True
     Application.StatusBar = False
     ws.Activate
+End Sub
+
+' Un seul article : son code, sa description et son groupe vont dans le titre (ligne 1),
+' colonnes C-D cachees et colonne B videe (deja dans le titre)
+Private Sub EnteteArticle(ws As Worksheet, r1 As Long, r2 As Long)
+    Dim r As Long, a As String
+    a = CStr(ws.Cells(r1, 3).Value)
+    For r = r1 + 1 To r2
+        If CStr(ws.Cells(r, 3).Value) <> a Then Exit Sub   ' plusieurs articles : affichage complet
+    Next r
+    ws.Cells(1, 1).Value = "ARTICLE " & a & "  -  " & CStr(ws.Cells(r1, 4).Value) & "   (Groupe " & CStr(ws.Cells(r1, 2).Value) & ")"
+    ws.Range(ws.Cells(r1, 2), ws.Cells(r2, 2)).ClearContents
+    ws.Cells(ROW_HDR, 2).Value = ""
+    ws.Range("C:D").EntireColumn.Hidden = True
 End Sub
 
 ' ==========================================
