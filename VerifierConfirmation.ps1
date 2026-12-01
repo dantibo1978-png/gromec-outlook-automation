@@ -3396,17 +3396,7 @@ function Invoke-TraiterNouveauCourriel {
             $motsClesSujet = $true
         }
 
-        if ($analyse.EstConfirmation -and $Script:PoReviseRequis) {
-            # Sonnet dit TRAITER + ACTION_REQUISE : le fournisseur demande une action
-            # On marque l'email [ACT] mais on ne cree PAS d'entree Firebase vide
-            # L'utilisateur verra le prefixe dans Outlook et pourra agir
-            Set-PrefixeSujet $MailItem "[ACT $pctAffiche%]"
-            Write-Log "INFO  ACTION_REQUISE ($pctAffiche%) : $($MailItem.Subject)"
-            Save-SiContientBC $MailItem
-            if (-not $ForcerTraitement) { Set-ConversationTraitee $convID }
-            return
-
-        } elseif ($analyse.EstConfirmation) {
+        if ($analyse.EstConfirmation) {
             # Sonnet dit TRAITER
             $estConfirmation = $true
             $verifierCorps   = $analyse.VerifierCorps
