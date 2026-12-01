@@ -144,6 +144,9 @@ try {
     $b8 = $wsArt.Buttons().Add($wsArt.Range("J1").Left + 550, 2, 180, 26)
     $b8.Text = "Corriger prix incoherents"
     $b8.OnAction = "CorrigerIncoherentsArticle"
+    $b10 = $wsArt.Buttons().Add($wsArt.Range("J1").Left + 740, 2, 200, 26)
+    $b10.Text = "Copier structure d'un autre article"
+    $b10.OnAction = "CopierStructure"
     $b9 = $wsRes.Buttons().Add($wsRes.Range("J1").Left + 720, 2, 180, 26)
     $b9.Text = "Corriger prix incoherents"
     $b9.OnAction = "CorrigerIncoherentsVentesPerte"
@@ -194,6 +197,7 @@ Private Const LISTE_FOURN As Long = 2   ' liste de prix = prix fournisseur
 Private Const COL_TMP As Long = 30      ' colonnes temporaires 30-33 (sources de cout brutes)
 Private Const WHS_COUT As String = "10"   ' magasin de reference pour le cout
 Private Const LISTES_EXCLUES As String = "1,2,3,11"       ' listes ignorees - Ventes a perte (11 = Coutant moyen)
+Private Const LISTES_PROTEGEES As String = "1,2,3"        ' listes jamais modifiees par les recalculs / copies
 Private Const LISTES_EXCLUES_ART As String = "2,3,11"    ' listes ignorees - Recherche article (liste 1 incluse)
 Private Const PREFIXES_EXCLUS As String = "'PT','TA','TB','TC','TD','PR'"   ' codes articles exclus (2 premiers caracteres)
 
@@ -1028,6 +1032,119 @@ End Function
 '  CORRIGER LES PRIX INCOHERENTS : prix = prix base (SAP) x facteur, sans changer Lie a / facteur
 '  + prix des listes liees, avec sauvegarde pour annulation
 ' ==========================================
+' ==========================================
+'  COPIER LA STRUCTURE DE PRIX d'un article modele vers le(s) article(s) en B2
+'  - listes a facteur du modele : Lie a + Facteur copies, Prix Net = N, prix recalcule (base de la cible x facteur)
+'  - listes en prix net du modele : NON touchees sur la cible
+'  - listes protegees (1, 2, 3) : jamais modifiees
+' ==========================================
+Public Sub CopierStructure()
+    Dim ws As Worksheet: Set ws = ThisWorkbook.Sheets("Recherche article")
+    Dim cibles As String: cibles = ArticlesSaisis(ws.Range("B2").Value)
+    If cibles = "" Then MsgBox "Entrer le(s) article(s) cible(s) en B2.", vbExclamation: Exit Sub
+    Dim src As String: src = Trim(InputBox("Copier la structure de prix DE quel article (modele) ?" & vbCrLf & vbCrLf & _
+        "Vers: " & Replace(cibles, "'", ""), "Copier structure de prix"))
+    If src = "" Then Exit Sub
+    If InStr("," & Replace(cibles, "'", "") & ",", "," & src & ",") > 0 Then MsgBox "Le modele ne peut pas etre aussi une cible.", vbExclamation: Exit Sub
+
+    Application.StatusBar = "Connexion SAP..."
+    Dim co As Object: Set co = ConnectSAP()
+    If co Is Nothing Then Application.StatusBar = False: Exit Sub
+    On Error GoTo ErrCS
+
+    ' Structure du modele (listes a facteur seulement, hors listes protegees)
+    Dim rs As Object, n As Long, i As Long, j As Long
+    Set rs = RunQuery(co, "SELECT ""PriceList"", ""BasePLNum"", ""Factor"" FROM ""ITM1""" & _
+        " WHERE ""ItemCode"" = '" & Replace(src, "'", "''") & "'" & _
+        " AND ""PriceList"" NOT IN (" & LISTES_PROTEGEES & ")" & _
+        " AND IFNULL(""Ovrwritten"", 'N') <> 'Y' AND ""Factor"" > 0 AND ""BasePLNum"" <> 0 AND ""BasePLNum"" <> ""PriceList""")
+    n = RC(rs)
+    If n = 0 Then MsgBox "Article modele " & src & " introuvable ou sans liste a facteur.", vbExclamation: GoTo FinCS
+    Dim L() As Long, Bs() As Long, F() As Double, fait() As Boolean
+    ReDim L(1 To n): ReDim Bs(1 To n): ReDim F(1 To n): ReDim fait(1 To n)
+    For i = 1 To n
+        L(i) = CLng(GF(rs, "PriceList")): Bs(i) = CLng(GF(rs, "BasePLNum")): F(i) = Num(GF(rs, "Factor"))
+        MN rs
+    Next i
+
+    ' Ordre de calcul : une liste apres sa liste de base (si elle fait partie de la copie)
+    Dim ordre() As Long, nO As Long, pas As Long, baseCopiee As Boolean, baseFaite As Boolean
+    ReDim ordre(1 To n)
+    For pas = 1 To n
+        For i = 1 To n
+            If Not fait(i) Then
+                baseCopiee = False: baseFaite = True
+                For j = 1 To n
+                    If L(j) = Bs(i) Then baseCopiee = True: baseFaite = fait(j)
+                Next j
+                If Not baseCopiee Or baseFaite Then nO = nO + 1: ordre(nO) = i: fait(i) = True
+            End If
+        Next i
+    Next pas
+    For i = 1 To n   ' boucles eventuelles : a la fin
+        If Not fait(i) Then nO = nO + 1: ordre(nO) = i: fait(i) = True
+    Next i
+
+    Dim lstC As Variant: lstC = Split(Replace(cibles, "'", ""), ",")
+    If MsgBox("Copier la structure de " & src & " vers " & Join(lstC, ", ") & " ?" & vbCrLf & vbCrLf & _
+              n & " liste(s) a facteur: Lie a + facteur copies, prix recalcule sur le prix de base de chaque cible." & vbCrLf & _
+              "Listes en prix net du modele: non touchees." & vbCrLf & _
+              "Listes " & LISTES_PROTEGEES & ": jamais modifiees." & vbCrLf & vbCrLf & "CONFIRMER?", _
+              vbYesNo + vbQuestion, "Copier structure de prix") <> vbYes Then GoTo FinCS
+
+    Dim fso As Object, fU As Object
+    Set fso = CreateObject("Scripting.FileSystemObject")
+    Set fU = fso.CreateTextFile(UndoPath(), True)
+    fU.WriteLine "# " & Format(Now, "yyyy-mm-dd hh:nn:ss") & " " & mSapUser
+    fU.WriteLine "@" & ws.Name
+    mSkipManuel = 0
+
+    Dim c As Variant, a As String, k As Long, ok As Long, ko As String, nCasc As Long
+    For Each c In lstC
+        a = Replace(CStr(c), "'", "''")
+        For k = 1 To nO
+            i = ordre(k)
+            Application.StatusBar = "Copie vers " & c & " - liste " & L(i)
+            On Error Resume Next
+            SauverAncien co, fU, CStr(c), L(i)
+            If Err.Number <> 0 Then
+                ko = ko & vbCrLf & c & " liste " & L(i) & ": sauvegarde impossible, non modifie": Err.Clear
+            Else
+                RunQuery co, "UPDATE ""ITM1"" AS T0 SET ""BasePLNum"" = " & Bs(i) & ", ""Factor"" = " & Trim(Str(F(i))) & _
+                    ", ""Ovrwritten"" = 'N', ""Price"" = ROUND(" & PrixBaseSQL(Bs(i)) & " * " & Trim(Str(F(i))) & ", 2)" & _
+                    " WHERE T0.""ItemCode"" = '" & a & "' AND T0.""PriceList"" = " & L(i)
+                If Err.Number <> 0 Then
+                    ko = ko & vbCrLf & c & " liste " & L(i) & ": " & Err.Description: Err.Clear
+                Else
+                    ok = ok + 1
+                End If
+            End If
+            On Error GoTo ErrCS
+        Next k
+        ' Listes de la cible liees aux listes copiees (hors copie) : recalcul du prix
+        For k = 1 To nO
+            On Error Resume Next
+            nCasc = nCasc + Cascade(co, fU, CStr(c), L(ordre(k)))
+            Err.Clear
+            On Error GoTo ErrCS
+        Next k
+        WriteLog "COPIE STRUCTURE " & src & " -> " & c & " (" & nO & " listes)"
+    Next c
+    fU.Close
+
+    MsgBox ok & " liste(s) copiee(s)." & IIf(ko <> "", vbCrLf & vbCrLf & "Erreurs:" & ko, "") & vbCrLf & vbCrLf & _
+        "Bouton 'Annuler derniere modif' pour revenir en arriere.", IIf(ko = "", vbInformation, vbExclamation), "Copier structure de prix"
+    GoTo FinCS
+ErrCS:
+    MsgBox "Erreur: " & Err.Description, vbCritical
+FinCS:
+    On Error Resume Next
+    co.Disconnect: Set co = Nothing
+    Application.StatusBar = False
+    On Error GoTo 0
+    LancerAnalyse ws, True, True
+End Sub
+
 Public Sub CorrigerIncoherentsArticle()
     CorrigerIncoherents ThisWorkbook.Sheets("Recherche article")
 End Sub
@@ -1379,7 +1496,7 @@ Private Function Cascade(co As Object, fU As Object, art As String, listeBase As
         mSkipManuel = mSkipManuel + CLng(Num(GF(rs, "N")))
         Set rs = RunQuery(co, "SELECT ""PriceList"" FROM ""ITM1"" WHERE ""ItemCode"" = '" & a & "'" & _
             " AND ""BasePLNum"" = " & L & " AND ""PriceList"" <> " & L & _
-            " AND IFNULL(""Ovrwritten"", 'N') <> 'Y' AND ""Factor"" > 0")
+            " AND IFNULL(""Ovrwritten"", 'N') <> 'Y' AND ""Factor"" > 0 AND ""PriceList"" NOT IN (" & LISTES_PROTEGEES & ")")
         n = RC(rs)
         If n > 0 Then
             ReDim deps(1 To n)
@@ -1489,6 +1606,11 @@ try {
 ' Originaux caches : 41=F, 42=G, 43=S (prix net), 44=I (prix vente)
 Private Sub Worksheet_Change(ByVal Target As Range)
     Dim zone As Range, c As Range, r As Long
+    ' No article (B2) + Entree -> lancer la recherche
+    If Me.Name = "Recherche article" And Not Application.Intersect(Target, Me.Range("B2")) Is Nothing Then
+        If Trim(CStr(Me.Range("B2").Value)) <> "" Then Application.Run "RechercherArticleSilencieux"
+        Exit Sub
+    End If
     ' Choix de la base de cout (I3) -> relancer la recherche
     If Me.Name = "Recherche article" And Not Application.Intersect(Target, Me.Range("I3")) Is Nothing Then
         If Trim(CStr(Me.Range("B2").Value)) <> "" Then Application.Run "RechercherArticleSilencieux"
