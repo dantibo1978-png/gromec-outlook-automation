@@ -2806,6 +2806,25 @@ function Invoke-ClassifierCourriel {
         }
     } catch {}
 
+    # Filtre rapide -- confirmation d'expedition / shipping (pas de prix a verifier)
+    try {
+        $sujetLower = $MailItem.Subject.ToLower()
+        $corpsLower = if ($corpsComplet) { $corpsComplet.ToLower() } else { $MailItem.Body.ToLower() }
+        $nomsPJ = ($MailItem.Attachments | ForEach-Object { $_.FileName }) -join " "
+        $nomsPJLower = $nomsPJ.ToLower()
+
+        $sujetExpedition = $sujetLower -match '(confirmation\s+d.exp[ée]di|shipping\s+confirm|shipment\s+(confirm|notif)|dispatch\s+confirm|exp[ée]di[ée]|has\s+shipped|order\s+shipped)'
+        $pjExpedition = $nomsPJLower -match '(s-shpt|ship|bol[^t]|packing|dispatch|waybill|tracking)'
+        $corpsExpedition = $corpsLower -match '(a [ée]t[ée] exp[ée]di[ée]e?|has been shipped|has shipped|order shipped|commande exp[ée]di[ée]e|num[ée]ro de suivi|tracking number|shipped via|exp[ée]di[ée] par)'
+        # Verifier qu'il n'y a PAS de tableau de prix dans le corps (signe de vraie confirmation)
+        $contientPrix = $corpsLower -match '(unit\s*price|prix\s*unit|total\s*price|net\s*amount|montant|price\s*each|\$\s*\d+[.,]\d{2})'
+
+        if (($sujetExpedition -or ($pjExpedition -and $corpsExpedition)) -and -not $contientPrix) {
+            Write-Log "INFO  Filtre rapide : confirmation d'expedition (sujet=$sujetExpedition, PJ=$pjExpedition, corps=$corpsExpedition) -- IGNORER : $($MailItem.Subject)"
+            return @{ EstConfirmation = $false; Confiance = 0.95; VerifierCorps = $false; TexteBrut = "DECISION: IGNORER`nCONFIANCE: 0.95`nRAISON: Confirmation d'expedition sans prix a verifier"; Exclu = $false }
+        }
+    } catch {}
+
     # Historique comme contexte seulement (pas comme filtre)
     $compteurs = Get-CompteursFournisseur $adresseExp
     $contexteHistorique = ""
