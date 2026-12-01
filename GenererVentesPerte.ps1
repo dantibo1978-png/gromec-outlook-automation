@@ -99,6 +99,7 @@ $wsArt.Range("Q5:S5").Interior.Color = 0x008000
 $wsRes.Range("F5:G5").Interior.Color = 0x008000
 $wsRes.Range("I5").Interior.Color = 0x008000
 $wsRes.Range("Q5:S5").Interior.Color = 0x008000
+$wsArt.Cells(3,3).Value2 = "<- profit min % sur cout retenu (ex: 15). Toutes les listes sont affichees. Orange pale = sous le profit min (W = prix min, X = manque). ROUGE = a perte."
 $wsArt.Cells(4,6).Value2 = "Modifiable (vert) -> bouton Appliquer. Facteur: I = % profit voulu. Prix net: S = % marge."
 $wsArt.Cells(4,6).Font.Italic = $true
 $wsArt.Cells(4,6).Font.Color = 0x008000
@@ -542,8 +543,10 @@ Private Sub LancerAnalyse(ws As Worksheet, parArticle As Boolean, Optional silen
                " LEFT JOIN ""OITW"" w ON w.""ItemCode"" = i.""ItemCode"" AND w.""WhsCode"" = '" & WHS_COUT & "'" & _
                " LEFT JOIN ""ITM1"" f ON f.""ItemCode"" = i.""ItemCode"" AND f.""PriceList"" = " & LISTE_FOURN
     ' Pre-filtre large : sous au moins une des sources de cout (le cout retenu est choisi ensuite)
-    Dim coutMax As String
+    Dim coutMax As String, condPrix As String
     coutMax = "GREATEST(IFNULL(w.""AvgPrice"", 0), IFNULL(i.""LastPurPrc"", 0), IFNULL(f.""Price"", 0))"
+    ' Recherche article : toutes les listes de l'article (pas de filtre sur le prix)
+    If Not parArticle Then condPrix = " AND x.""Price"" < " & coutMax & " * " & sFact
     wBase = " AND " & coutMax & " > 0 AND i.""SellItem"" = 'Y' AND IFNULL(i.""frozenFor"", 'N') <> 'Y'" & _
             " AND UPPER(LEFT(i.""ItemCode"", 2)) NOT IN (" & PREFIXES_EXCLUS & ")"
     If gro <> "" Then wBase = wBase & " AND LEFT(b.""ItmsGrpNam"", 3) IN (" & gro & ")"
@@ -567,7 +570,7 @@ Private Sub LancerAnalyse(ws As Worksheet, parArticle As Boolean, Optional silen
           " ELSE (SELECT pb.""Price"" FROM ""ITM1"" pb WHERE pb.""ItemCode"" = x.""ItemCode"" AND pb.""PriceList"" = x.""BasePLNum"") END AS ""PrixBase"", l.""ListName"", x.""Currency"" AS ""Devise"", x.""Price"" AS ""Prix""" & _
           " FROM ""ITM1"" x" & joinItem & _
           " LEFT JOIN ""OPLN"" l ON l.""ListNum"" = x.""PriceList""" & _
-          " WHERE x.""Price"" > 0 AND x.""Price"" < " & coutMax & " * " & sFact & _
+          " WHERE x.""Price"" > 0" & condPrix & _
           " AND x.""PriceList"" NOT IN (" & IIf(parArticle, LISTES_EXCLUES_ART, LISTES_EXCLUES) & ")" & wBase & wLst
     n1 = AjouterResultats(co, sql, "Liste de prix", ws, nextRow)
 
@@ -576,7 +579,7 @@ Private Sub LancerAnalyse(ws As Worksheet, parArticle As Boolean, Optional silen
           " FROM ""OSPP"" x" & joinItem & _
           " LEFT JOIN ""OCRD"" c ON c.""CardCode"" = x.""CardCode""" & _
           " LEFT JOIN ""OPLN"" l ON l.""ListNum"" = x.""ListNum""" & _
-          " WHERE x.""Price"" > 0 AND x.""Price"" < " & coutMax & " * " & sFact & wBase & wLstSp
+          " WHERE x.""Price"" > 0" & condPrix & wBase & wLstSp
     n2 = AjouterResultats(co, sql, "Prix special", ws, nextRow)
 
     ' 3) Prix speciaux par periode (SPP1, non expires)
@@ -585,7 +588,7 @@ Private Sub LancerAnalyse(ws As Worksheet, parArticle As Boolean, Optional silen
           " FROM ""SPP1"" x" & joinItem & _
           " LEFT JOIN ""OCRD"" c ON c.""CardCode"" = x.""CardCode""" & _
           " LEFT JOIN ""OPLN"" l ON l.""ListNum"" = x.""ListNum""" & _
-          " WHERE x.""Price"" > 0 AND x.""Price"" < " & coutMax & " * " & sFact & _
+          " WHERE x.""Price"" > 0" & condPrix & _
           " AND (x.""ToDate"" IS NULL OR x.""ToDate"" >= CURRENT_DATE)" & wBase & wLstSp
     n3 = AjouterResultats(co, sql, "Special periode", ws, nextRow)
 
@@ -597,13 +600,13 @@ Private Sub LancerAnalyse(ws As Worksheet, parArticle As Boolean, Optional silen
           joinItem & _
           " LEFT JOIN ""OCRD"" c ON c.""CardCode"" = x.""CardCode""" & _
           " LEFT JOIN ""OPLN"" l ON l.""ListNum"" = d.""ListNum""" & _
-          " WHERE x.""Price"" > 0 AND x.""Price"" < " & coutMax & " * " & sFact & _
+          " WHERE x.""Price"" > 0" & condPrix & _
           " AND (d.""ToDate"" IS NULL OR d.""ToDate"" >= CURRENT_DATE)" & wBase & wLstQte
     n4 = AjouterResultats(co, sql, "Special quantite", ws, nextRow)
 
     Dim total As Long: total = n1 + n2 + n3 + n4
     ' Cout retenu (source la plus recente) + filtre final
-    If total > 0 Then total = FinaliserCouts(co, ws, ROW_HDR + 1, ROW_HDR + total)
+    If total > 0 Then total = FinaliserCouts(co, ws, ROW_HDR + 1, ROW_HDR + total, parArticle)
     Dim lastRow As Long: lastRow = ROW_HDR + total
     ' Recompter par source apres filtre
     n1 = 0: n2 = 0: n3 = 0: n4 = 0
@@ -627,9 +630,12 @@ Private Sub LancerAnalyse(ws As Worksheet, parArticle As Boolean, Optional silen
             rng.Sort Key1:=ws.Cells(ROW_HDR, 24), Order1:=xlDescending, Header:=xlYes
         End If
         ' Devise etrangere en orange, prix < cout retenu en rouge
-        Dim r As Long, dv As String, nSous As Long
+        Dim r As Long, dv As String, nSous As Long, nMin As Long
         For r = ROW_HDR + 1 To lastRow
             dv = Trim(CStr(ws.Cells(r, 16).Value))
+            If CStr(ws.Cells(r, 24).Value) <> "" Then nMin = nMin + 1
+            ' Recherche article : orange pale = sous le profit min (B3)
+            If parArticle And CStr(ws.Cells(r, 24).Value) <> "" Then ws.Range(ws.Cells(r, 1), ws.Cells(r, NB_COLS)).Interior.Color = RGB(252, 228, 214)
             If dv <> "" And dv <> "$" Then ws.Range(ws.Cells(r, 1), ws.Cells(r, NB_COLS)).Interior.Color = RGB(255, 204, 153)
             If ws.Cells(r, 26).Value = "OUI" Then
                 ws.Range(ws.Cells(r, 1), ws.Cells(r, NB_COLS)).Interior.Color = RGB(255, 150, 150)
@@ -659,7 +665,7 @@ Private Sub LancerAnalyse(ws As Worksheet, parArticle As Boolean, Optional silen
         ws.Range(ws.Cells(ROW_HDR, 1), ws.Cells(lastRow, COL_ORIG + 3)).AutoFilter
     End If
 
-    ws.Cells(4, 1).Value = total & " prix sous cout +" & pct & "%  |  Listes: " & n1 & "  Speciaux: " & n2 & _
+    ws.Cells(4, 1).Value = IIf(parArticle, total & " prix (" & nMin & " sous profit min " & pct & "%)", total & " prix sous cout +" & pct & "%") & "  |  Listes: " & n1 & "  Speciaux: " & n2 & _
         "  Periodes: " & n3 & "  Quantites: " & n4 & "  |  A perte: " & nSous & "  |  " & filtreTxt & _
         "  |  " & Format(Now, "yyyy-mm-dd hh:nn")
     ws.Cells(4, 1).Font.Bold = True
@@ -667,7 +673,8 @@ Private Sub LancerAnalyse(ws As Worksheet, parArticle As Boolean, Optional silen
     WriteLog "Analyse: " & total & " lignes (" & filtreTxt & " lst=" & lst & ") en " & Format(Timer - t0, "0") & "s"
 
     Dim fin As String
-    fin = total & " prix sous cout +" & pct & "% trouves en " & Format(Timer - t0, "0") & " s." & vbCrLf & _
+    fin = IIf(parArticle, total & " prix affiches, " & nMin & " sous le profit min de " & pct & "%", _
+              total & " prix sous cout +" & pct & "% trouves") & " en " & Format(Timer - t0, "0") & " s." & vbCrLf & _
           nSous & " a perte, prix < cout retenu (lignes rouges)."
     If mErreurs <> "" Then fin = fin & vbCrLf & vbCrLf & "Requetes en erreur (voir VentesPerte.log):" & mErreurs
     If Not silencieux Or mErreurs <> "" Then MsgBox fin, IIf(mErreurs = "", vbInformation, vbExclamation), "Ventes a perte"
@@ -832,7 +839,7 @@ End Sub
 '  Colonnes brutes temporaires 30-33 : cout moyen, dernier prix paye, date dernier achat, prix liste 2.
 '  Garde seulement les lignes ou prix < cout retenu x (1 + profit min). Retourne le nb de lignes gardees.
 ' ==========================================
-Private Function FinaliserCouts(co As Object, ws As Worksheet, r1 As Long, r2 As Long) As Long
+Private Function FinaliserCouts(co As Object, ws As Worksheet, r1 As Long, r2 As Long, Optional garderTout As Boolean = False) As Long
     If r2 < r1 Then Exit Function
     Dim n As Long: n = r2 - r1 + 1
     Dim data As Variant: data = ws.Range(ws.Cells(r1, 1), ws.Cells(r2, COL_TMP + 3)).Value
@@ -913,7 +920,7 @@ Private Function FinaliserCouts(co As Object, ws As Worksheet, r1 As Long, r2 As
         ElseIf moy > 0 Then
             cout = moy: srcC = "Moyen": dC = ""
         End If
-        If cout > 0 And prix > 0 And prix < cout * mFacteur Then
+        If cout > 0 And prix > 0 And (garderTout Or prix < cout * mFacteur) Then
             k = k + 1
             For c = 1 To NB_COLS
                 out(k, c) = data(i, c)
@@ -922,7 +929,7 @@ Private Function FinaliserCouts(co As Object, ws As Worksheet, r1 As Long, r2 As
             out(k, 21) = srcC
             If IsDate(dC) Then out(k, 22) = CDate(dC) Else out(k, 22) = ""
             out(k, 23) = Round(cout * mFacteur, 2)
-            out(k, 24) = Round(cout * mFacteur - prix, 2)
+            If prix < cout * mFacteur Then out(k, 24) = Round(cout * mFacteur - prix, 2) Else out(k, 24) = ""
             out(k, 25) = (prix - cout) / cout
             If prix < cout Then out(k, 26) = "OUI" Else out(k, 26) = ""
             If dv.Exists(CStr(data(i, 3))) Then out(k, 27) = dv(CStr(data(i, 3))) Else out(k, 27) = 0
