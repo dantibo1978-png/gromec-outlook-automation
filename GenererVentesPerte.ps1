@@ -983,13 +983,13 @@ End Function
 '  APPLIQUER MODIFS F (Lie a) / G (Facteur) / H (Prix Net) DANS SAP (ITM1)
 ' ==========================================
 Public Sub AppliquerModifsArticle()
-    ' Pas de recalcul des listes liees : seule la liste de la ligne change
-    AppliquerModifs ThisWorkbook.Sheets("Recherche article"), False
+    ' Les listes liees gardent leur Lie a / facteur ; seul leur prix est recalcule (comme SAP)
+    AppliquerModifs ThisWorkbook.Sheets("Recherche article"), True
 End Sub
 
-' Onglet Ventes a perte : modifie seulement la liste de la ligne (pas de recalcul des listes liees)
+' Onglet Ventes a perte : meme chose (prix des listes liees recalcule)
 Public Sub AppliquerModifsVentesPerte()
-    AppliquerModifs ThisWorkbook.Sheets("Ventes a perte"), False
+    AppliquerModifs ThisWorkbook.Sheets("Ventes a perte"), True
 End Sub
 
 Private Sub AppliquerModifs(ws As Worksheet, avecCascade As Boolean)
@@ -1173,7 +1173,7 @@ LigneSuivante:
     Application.StatusBar = False
 
     MsgBox ok & " prix modifies dans SAP." & vbCrLf & _
-        IIf(avecCascade, nCasc & " liste(s) liee(s) recalculee(s) automatiquement.", "Seule la liste de chaque ligne a ete modifiee (listes liees non touchees).") & _
+        IIf(avecCascade, nCasc & " liste(s) liee(s) : prix recalcule (Lie a et facteur inchanges).", "Seule la liste de chaque ligne a ete modifiee (listes liees non touchees).") & _
         IIf(mSkipManuel > 0, vbCrLf & mSkipManuel & " liste(s) liee(s) en prix manuel non touchee(s).", "") & _
         IIf(ko <> "", vbCrLf & vbCrLf & "Erreurs:" & ko, "") & vbCrLf & vbCrLf & _
         "Bouton 'Annuler derniere modif' pour revenir en arriere.", _
@@ -1271,8 +1271,8 @@ Private Function Cascade(co As Object, fU As Object, art As String, listeBase As
                 If InStr(vus, "," & deps(i) & ",") = 0 And tail < 500 Then
                     vus = vus & deps(i) & ","
                     SauverAncien co, fU, art, deps(i)
-                    RunQuery co, "UPDATE ""ITM1"" AS T0 SET ""Price"" = IFNULL((SELECT T1.""Price"" FROM ""ITM1"" T1" & _
-                        " WHERE T1.""ItemCode"" = T0.""ItemCode"" AND T1.""PriceList"" = " & L & "), 0) * T0.""Factor""" & _
+                    RunQuery co, "UPDATE ""ITM1"" AS T0 SET ""Price"" = ROUND(IFNULL((SELECT T1.""Price"" FROM ""ITM1"" T1" & _
+                        " WHERE T1.""ItemCode"" = T0.""ItemCode"" AND T1.""PriceList"" = " & L & "), 0) * T0.""Factor"", 2)" & _
                         " WHERE T0.""ItemCode"" = '" & a & "' AND T0.""PriceList"" = " & deps(i)
                     WriteLog "CASCADE " & art & " liste " & deps(i) & " recalculee (base " & L & ")"
                     cnt = cnt + 1
@@ -1494,7 +1494,7 @@ Write-Host "  Boutons (ou Alt+F8):"
 Write-Host "    - ChargerGroupesEtListes : Charge groupes + listes de SAP"
 Write-Host "    - AnalyserVentesPerte    : Trouve prix vente < cout moyen"
 Write-Host "    - RechercherArticle      : Meme analyse pour un/des articles"
-Write-Host "    - AppliquerModifsArticle : Ecrit F-G-Q-R dans SAP (liste de la ligne seulement)"
-Write-Host "    - AppliquerModifsVentesPerte : Ecrit F-G-Q-R dans SAP (liste de la ligne seulement)"
+Write-Host "    - AppliquerModifsArticle : Ecrit F-G-Q-R dans SAP + prix des listes liees"
+Write-Host "    - AppliquerModifsVentesPerte : Ecrit F-G-Q-R dans SAP + prix des listes liees"
 Write-Host "    - AnnulerDerniereModif   : Restaure les prix d'avant la derniere modif"
 Write-Host "====================================="
