@@ -159,6 +159,10 @@ Private mSapUser As String
 Private mSapPass As String
 Private mErreurs As String
 Private mSkipManuel As Long
+' Arbre des listes (Recherche article)
+Private mData As Variant, mOrdre() As Long, mProf() As Long, mPos As Long, mVu() As Boolean
+Private mEnfants As Object   ' "article|liste parent" -> liste d'indices (texte "i,i,i")
+Private mIdx As Object       ' "article|liste" -> indice de ligne
 Private mFacteur As Double   ' 1 + profit min / 100
 Private Const LOG_PATH As String = "U:\GromecOutlook\VentesPerte.log"
 Private Const NB_COLS As Long = 27   ' colonne 10 (J) = % profit voulu (saisie, vide au chargement)
@@ -520,6 +524,8 @@ Private Sub LancerAnalyse(ws As Worksheet, parArticle As Boolean, Optional silen
     If lr > ROW_HDR Then
         ws.Range(ws.Cells(ROW_HDR + 1, 1), ws.Cells(lr, COL_ORIG + 3)).ClearContents
         ws.Range(ws.Cells(ROW_HDR + 1, 1), ws.Cells(lr, NB_COLS)).Interior.ColorIndex = xlNone
+        ws.Range(ws.Cells(ROW_HDR + 1, 1), ws.Cells(lr, NB_COLS)).Font.Bold = False
+        ws.Range(ws.Cells(ROW_HDR + 1, 1), ws.Cells(lr, NB_COLS)).IndentLevel = 0
     End If
 
     ' --- Morceaux SQL communs ---
@@ -608,7 +614,12 @@ Private Sub LancerAnalyse(ws As Worksheet, parArticle As Boolean, Optional silen
     If total > 0 Then
         Dim rng As Range
         Set rng = ws.Range(ws.Cells(ROW_HDR, 1), ws.Cells(lastRow, NB_COLS))
-        rng.Sort Key1:=ws.Cells(ROW_HDR, 24), Order1:=xlDescending, Header:=xlYes
+        If parArticle Then
+            ' Recherche article : arbre des listes (maitres puis listes liees)
+            OrdonnerArbre ws, ROW_HDR + 1, lastRow
+        Else
+            rng.Sort Key1:=ws.Cells(ROW_HDR, 24), Order1:=xlDescending, Header:=xlYes
+        End If
         ' Devise etrangere en orange, prix < cout retenu en rouge
         Dim r As Long, dv As String, nSous As Long
         For r = ROW_HDR + 1 To lastRow
@@ -619,6 +630,7 @@ Private Sub LancerAnalyse(ws As Worksheet, parArticle As Boolean, Optional silen
                 nSous = nSous + 1
             End If
         Next r
+        If parArticle Then ColorerFamilles ws, ROW_HDR + 1, lastRow
         ' Format date applique en VBA (NumberFormat via PowerShell = interprete en francais)
         ws.Range(ws.Cells(ROW_HDR + 1, 13), ws.Cells(lastRow, 14)).NumberFormat = "yyyy-mm-dd"
         ws.Range(ws.Cells(ROW_HDR + 1, 22), ws.Cells(lastRow, 22)).NumberFormat = "yyyy-mm-dd"
@@ -663,6 +675,133 @@ CleanAVP:
     Application.ScreenUpdating = True
     Application.StatusBar = False
     ws.Activate
+End Sub
+
+' ==========================================
+'  ARBRE DES LISTES (Recherche article)
+'  Ordre : pour chaque article, listes "maitres" (prix net, ou liee a une liste absente),
+'  puis leurs listes liees en dessous (en chaine), puis les prix speciaux.
+' ==========================================
+
+Private Sub OrdonnerArbre(ws As Worksheet, r1 As Long, r2 As Long)
+    If r2 <= r1 Then Exit Sub
+    Dim n As Long: n = r2 - r1 + 1
+    mData = ws.Range(ws.Cells(r1, 1), ws.Cells(r2, NB_COLS)).Value
+    ReDim mOrdre(1 To n): ReDim mProf(1 To n): ReDim mVu(1 To n): mPos = 0
+    Set mEnfants = CreateObject("Scripting.Dictionary")
+    Set mIdx = CreateObject("Scripting.Dictionary")
+    Dim arts As Object: Set arts = CreateObject("Scripting.Dictionary")
+    Dim i As Long, a As String, k As String, p As String
+
+    For i = 1 To n
+        a = CStr(mData(i, 3))
+        If Not arts.Exists(a) Then arts.Add a, ""
+        If CStr(mData(i, 1)) = "Liste de prix" Then mIdx(a & "|" & CStr(mData(i, 5))) = i
+    Next i
+    For i = 1 To n
+        If CStr(mData(i, 1)) = "Liste de prix" And Not EstRacine(i) Then
+            k = CStr(mData(i, 3)) & "|" & CStr(mData(i, 6))
+            If mEnfants.Exists(k) Then mEnfants(k) = mEnfants(k) & "," & i Else mEnfants.Add k, CStr(i)
+        End If
+    Next i
+
+    Dim ak As Variant, racines As String
+    For Each ak In arts.Keys
+        ' Racines de l'article, triees par no de liste
+        racines = ""
+        For i = 1 To n
+            If CStr(mData(i, 3)) = ak And CStr(mData(i, 1)) = "Liste de prix" Then
+                If EstRacine(i) Then racines = racines & IIf(racines = "", "", ",") & i
+            End If
+        Next i
+        VisiterListe TrierParListe(racines), 0
+        ' Listes non atteintes (boucle) puis prix speciaux
+        For i = 1 To n
+            If CStr(mData(i, 3)) = ak And Not mVu(i) And CStr(mData(i, 1)) = "Liste de prix" Then Ajouter i, 0
+        Next i
+        For i = 1 To n
+            If CStr(mData(i, 3)) = ak And Not mVu(i) Then Ajouter i, -1
+        Next i
+    Next ak
+
+    ' Reecrire dans le nouvel ordre
+    Dim out() As Variant: ReDim out(1 To n, 1 To NB_COLS)
+    Dim c As Long
+    For i = 1 To n
+        For c = 1 To NB_COLS
+            out(i, c) = mData(mOrdre(i), c)
+        Next c
+    Next i
+    ws.Range(ws.Cells(r1, 1), ws.Cells(r2, NB_COLS)).Value = out
+
+    ' Mise en forme : retrait du nom de liste selon le niveau, maitres en gras + nb de listes liees
+    Dim r As Long, nbDesc As Long
+    For i = 1 To n
+        r = r1 + i - 1
+        If mProf(i) > 0 Then
+            ws.Cells(r, 10).IndentLevel = IIf(mProf(i) * 2 > 14, 14, mProf(i) * 2)
+            ws.Cells(r, 10).Value = "> " & ws.Cells(r, 10).Value
+        ElseIf mProf(i) = 0 Then
+            nbDesc = 0
+            Dim j As Long
+            For j = i + 1 To n
+                If mProf(j) <= 0 Then Exit For
+                nbDesc = nbDesc + 1
+            Next j
+            ws.Range(ws.Cells(r, 5), ws.Cells(r, 10)).Font.Bold = True
+            If nbDesc > 0 Then ws.Cells(r, 10).Value = ws.Cells(r, 10).Value & "  [MAITRE: " & nbDesc & " liste(s) liee(s)]"
+        End If
+    Next i
+End Sub
+
+' Racine = prix net (Q = Y), ou "Lie a" absent des resultats, ou liee a elle-meme
+Private Function EstRacine(i As Long) As Boolean
+    Dim a As String: a = CStr(mData(i, 3))
+    If UCase(Trim(CStr(mData(i, 17)))) = "Y" Then EstRacine = True: Exit Function
+    If CStr(mData(i, 6)) = CStr(mData(i, 5)) Then EstRacine = True: Exit Function
+    EstRacine = Not mIdx.Exists(a & "|" & CStr(mData(i, 6)))
+End Function
+
+Private Sub Ajouter(i As Long, prof As Long)
+    mPos = mPos + 1
+    mOrdre(mPos) = i: mProf(mPos) = prof: mVu(i) = True
+End Sub
+
+Private Sub VisiterListe(liste As String, prof As Long)
+    If liste = "" Then Exit Sub
+    Dim t As Variant, i As Long, k As String
+    For Each t In Split(liste, ",")
+        i = CLng(t)
+        If Not mVu(i) Then
+            Ajouter i, prof
+            k = CStr(mData(i, 3)) & "|" & CStr(mData(i, 5))
+            If mEnfants.Exists(k) Then VisiterListe TrierParListe(mEnfants(k)), prof + 1
+        End If
+    Next t
+End Sub
+
+' Trie "i,i,i" selon le no de liste (colonne 5)
+Private Function TrierParListe(liste As String) As String
+    If liste = "" Then Exit Function
+    Dim v() As String: v = Split(liste, ",")
+    Dim x As Long, y As Long, tmp As String
+    For x = 0 To UBound(v) - 1
+        For y = x + 1 To UBound(v)
+            If Num(mData(CLng(v(y)), 5)) < Num(mData(CLng(v(x)), 5)) Then tmp = v(x): v(x) = v(y): v(y) = tmp
+        Next y
+    Next x
+    TrierParListe = Join(v, ",")
+End Function
+
+' Bandes de couleur par famille (colonnes E a J), apres les couleurs rouge/orange
+Private Sub ColorerFamilles(ws As Worksheet, r1 As Long, r2 As Long)
+    Dim r As Long, fam As Long
+    For r = r1 To r2
+        If CStr(ws.Cells(r, 1).Value) = "Liste de prix" Then
+            If ws.Cells(r, 10).IndentLevel = 0 Then fam = fam + 1
+            ws.Range(ws.Cells(r, 5), ws.Cells(r, 10)).Interior.Color = IIf(fam Mod 2 = 1, RGB(221, 235, 247), RGB(226, 239, 218))
+        End If
+    Next r
 End Sub
 
 ' ==========================================
