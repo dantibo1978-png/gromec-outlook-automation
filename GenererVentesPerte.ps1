@@ -66,23 +66,22 @@ function Set-ResultSheet($ws, $titre, $labelB2, $aideB2) {
     $ws.Cells(3,3).Font.Italic = $true
     $ws.Cells(3,3).Font.Color = 0x808080
 
-    $hdrR = @("Source","Groupe","Article","Description","Liste #","Lie a","Facteur","Prix base","% profit voulu","Nom liste",
-              "Client","Nom client","Date debut","Date fin","Qte min","Devise","Prix Net","Prix vente","% marge","Cout retenu","Source cout","Date cout","Prix min","Manque `$","Profit % /cout","Sous cout","Ventes 12 mois (qte)")
+    $hdrR = @("Source","Groupe","Article","Description","Liste #","Lie a","Facteur","Prix base","Prix vente","Profit % /cout","% profit voulu","Nom liste",
+              "Client","Nom client","Date debut","Date fin","Qte min","Devise","Prix Net","% marge","Cout retenu","Source cout","Date cout","Prix min","Manque `$","Sous cout","Ventes 12 mois (qte)")
     Set-Header $ws 5 $hdrR 0x00008B
-    $widths = @(14,28,16,40,7,7,8,10,9,24,12,30,11,11,8,7,8,12,8,12,9,11,12,11,10,9,12)
+    $widths = @(14,28,16,40,7,7,8,10,10,10,9,24,12,30,11,11,8,7,8,8,12,9,11,12,11,9,12)
     for ($i = 0; $i -lt $widths.Count; $i++) { $ws.Columns($i + 1).ColumnWidth = $widths[$i] }
     $ws.Columns("C:C").NumberFormat = "@"
-    $ws.Columns("K:K").NumberFormat = "@"
+    $ws.Columns("M:M").NumberFormat = "@"
     $ws.Columns("G:G").NumberFormat = "0.00"
-    $ws.Columns("I:I").NumberFormat = "0.00"
-    $ws.Columns("O:O").NumberFormat = "0.00"
-    $ws.Columns("S:S").NumberFormat = "0.00"
-    $ws.Columns("H:H").NumberFormat = "#,##0.00"
-    $ws.Columns("Q:Q").HorizontalAlignment = -4108
-    $ws.Columns("R:R").NumberFormat = "#,##0.00"
-    $ws.Columns("T:T").NumberFormat = "#,##0.00"
-    $ws.Columns("W:X").NumberFormat = "#,##0.00"
-    $ws.Columns("Y:Y").NumberFormat = "0.00%"
+    $ws.Columns("H:I").NumberFormat = "#,##0.00"
+    $ws.Columns("J:J").NumberFormat = "0.00%"
+    $ws.Columns("K:K").NumberFormat = "0.00"
+    $ws.Columns("Q:Q").NumberFormat = "0.00"
+    $ws.Columns("S:S").HorizontalAlignment = -4108
+    $ws.Columns("T:T").NumberFormat = "0.00"
+    $ws.Columns("U:U").NumberFormat = "#,##0.00"
+    $ws.Columns("X:Y").NumberFormat = "#,##0.00"
     $ws.Columns("AA:AA").NumberFormat = "#,##0.00"
     $ws.Rows(5).Font.Bold = $true
     $ws.Rows(1).RowHeight = 30
@@ -95,10 +94,12 @@ Set-ResultSheet $wsArt "RECHERCHE PAR ARTICLE - Prix de vente < Cout retenu" "No
 # Colonnes modifiables (F Lie a, G Facteur, H Prix Net) en vert
 $wsArt.Range("F5:G5").Interior.Color = 0x008000
 $wsArt.Range("I5").Interior.Color = 0x008000
-$wsArt.Range("Q5:S5").Interior.Color = 0x008000
+$wsArt.Range("K5").Interior.Color = 0x008000
+$wsArt.Range("S5:T5").Interior.Color = 0x008000
 $wsRes.Range("F5:G5").Interior.Color = 0x008000
 $wsRes.Range("I5").Interior.Color = 0x008000
-$wsRes.Range("Q5:S5").Interior.Color = 0x008000
+$wsRes.Range("K5").Interior.Color = 0x008000
+$wsRes.Range("S5:T5").Interior.Color = 0x008000
 # Bloc couts (Recherche article) : E2:J3, sous le titre + choix de la base de calcul en I3 (liste deroulante)
 $lbl = @{ "E2"="Cout moyen mag 10:"; "E3"="Dernier prix paye:"; "H2"="Prix fourn. (L2):"; "H3"="Calcul a partir de:" }
 foreach ($k in $lbl.Keys) { $wsArt.Range($k).Value2 = $lbl[$k]; $wsArt.Range($k).Font.Bold = $true; $wsArt.Range($k).HorizontalAlignment = -4152 }
@@ -112,8 +113,8 @@ $wsArt.Range("I3").Interior.Color = 0xCCFFFF
 $wsArt.Range("I3").Borders.LineStyle = 1
 $wsArt.Range("I3").Font.Bold = $true
 try { $wsArt.Range("I3").Validation.Add(3, 1, 1, "=`$AV`$1:`$AV`$4") | Out-Null } catch { Write-Host "Liste deroulante I3 non creee: $($_.Exception.Message)" }
-$wsArt.Cells(3,3).Value2 = "<- profit min % sur cout retenu (ex: 15). Toutes les listes sont affichees. Orange pale = sous le profit min (W = prix min, X = manque). ROUGE = a perte."
-$wsArt.Cells(4,6).Value2 = "Modifiable (vert) -> bouton Appliquer. Facteur: I = % profit voulu. Prix net: S = % marge."
+$wsArt.Cells(3,3).Value2 = "<- profit min % sur cout retenu (ex: 15). Toutes les listes sont affichees. Orange pale = sous le profit min (X = prix min, Y = manque). ROUGE = a perte."
+$wsArt.Cells(4,6).Value2 = "Modifiable (vert) -> bouton Appliquer. Facteur: K = % profit voulu. Prix net: T = % marge (I = prix vente)."
 $wsArt.Cells(4,6).Font.Italic = $true
 $wsArt.Cells(4,6).Font.Color = 0x008000
 
@@ -179,9 +180,9 @@ Private mEnfants As Object   ' "article|liste parent" -> liste d'indices (texte 
 Private mIdx As Object       ' "article|liste" -> indice de ligne
 Private mFacteur As Double   ' 1 + profit min / 100
 Private Const LOG_PATH As String = "U:\GromecOutlook\VentesPerte.log"
-Private Const NB_COLS As Long = 27   ' colonne 10 (J) = % profit voulu (saisie, vide au chargement)
+Private Const NB_COLS As Long = 27   ' colonnes K (% profit voulu) et T (% marge) = saisie, vides au chargement
 Private Const COL_KEY As Long = 40    ' colonne cachee = cle de ligne (Source|Article|Liste|Client) pour detecter un tri
-Private Const COL_ORIG As Long = 41   ' colonnes cachees 41-42 = originaux F-G, 43 = Q (prix net), 44 = R (prix vente)
+Private Const COL_ORIG As Long = 41   ' colonnes cachees 41-42 = originaux F-G, 43 = S (prix net), 44 = I (prix vente)
 Private Const ROW_HDR As Long = 5
 Private Const LISTE_FOURN As Long = 2   ' liste de prix = prix fournisseur
 Private Const COL_TMP As Long = 30      ' colonnes temporaires 30-33 (sources de cout brutes)
@@ -441,16 +442,16 @@ Private Function AjouterResultats(co As Object, sql As String, src As String, ws
         arr(r, 5) = GF(rs, "ListNum")
         arr(r, 6) = GF(rs, "LieA")
         arr(r, 7) = GF(rs, "Facteur")
-        arr(r, 17) = Txt(GF(rs, "PrixNet"))
-        arr(r, 10) = Txt(GF(rs, "ListName"))
-        arr(r, 11) = Txt(GF(rs, "CardCode"))
-        arr(r, 12) = Txt(GF(rs, "CardName"))
-        arr(r, 13) = DateVal(GF(rs, "FromDate"))
-        arr(r, 14) = DateVal(GF(rs, "ToDate"))
+        arr(r, 19) = Txt(GF(rs, "PrixNet"))
+        arr(r, 12) = Txt(GF(rs, "ListName"))
+        arr(r, 13) = Txt(GF(rs, "CardCode"))
+        arr(r, 14) = Txt(GF(rs, "CardName"))
+        arr(r, 15) = DateVal(GF(rs, "FromDate"))
+        arr(r, 16) = DateVal(GF(rs, "ToDate"))
         q = GF(rs, "Qte")
-        If IsNumeric(q) And Txt(q) <> "" Then arr(r, 15) = CDbl(q) Else arr(r, 15) = ""
-        arr(r, 16) = Txt(GF(rs, "Devise"))
-        arr(r, 18) = prix
+        If IsNumeric(q) And Txt(q) <> "" Then arr(r, 17) = CDbl(q) Else arr(r, 17) = ""
+        arr(r, 18) = Txt(GF(rs, "Devise"))
+        arr(r, 9) = prix
         ' Sources de cout brutes (traitees par FinaliserCouts)
         arr(r, COL_TMP) = cout
         arr(r, COL_TMP + 1) = Num(GF(rs, "DernAchat"))
@@ -647,15 +648,15 @@ Private Sub LancerAnalyse(ws As Worksheet, parArticle As Boolean, Optional silen
             ' Recherche article : arbre des listes (maitres puis listes liees)
             OrdonnerArbre ws, ROW_HDR + 1, lastRow
         Else
-            rng.Sort Key1:=ws.Cells(ROW_HDR, 24), Order1:=xlDescending, Header:=xlYes
+            rng.Sort Key1:=ws.Cells(ROW_HDR, 25), Order1:=xlDescending, Header:=xlYes
         End If
         ' Devise etrangere en orange, prix < cout retenu en rouge
         Dim r As Long, dv As String, nSous As Long, nMin As Long
         For r = ROW_HDR + 1 To lastRow
-            dv = Trim(CStr(ws.Cells(r, 16).Value))
-            If CStr(ws.Cells(r, 24).Value) <> "" Then nMin = nMin + 1
+            dv = Trim(CStr(ws.Cells(r, 18).Value))
+            If CStr(ws.Cells(r, 25).Value) <> "" Then nMin = nMin + 1
             ' Recherche article : orange pale = sous le profit min (B3)
-            If parArticle And CStr(ws.Cells(r, 24).Value) <> "" Then ws.Range(ws.Cells(r, 1), ws.Cells(r, NB_COLS)).Interior.Color = RGB(252, 228, 214)
+            If parArticle And CStr(ws.Cells(r, 25).Value) <> "" Then ws.Range(ws.Cells(r, 1), ws.Cells(r, NB_COLS)).Interior.Color = RGB(252, 228, 214)
             If dv <> "" And dv <> "$" Then ws.Range(ws.Cells(r, 1), ws.Cells(r, NB_COLS)).Interior.Color = RGB(255, 204, 153)
             If ws.Cells(r, 26).Value = "OUI" Then
                 ws.Range(ws.Cells(r, 1), ws.Cells(r, NB_COLS)).Interior.Color = RGB(255, 150, 150)
@@ -665,21 +666,21 @@ Private Sub LancerAnalyse(ws As Worksheet, parArticle As Boolean, Optional silen
         If parArticle Then ColorerFamilles ws, ROW_HDR + 1, lastRow
         If parArticle Then EnteteArticle ws, ROW_HDR + 1, lastRow
         ' Format date applique en VBA (NumberFormat via PowerShell = interprete en francais)
-        ws.Range(ws.Cells(ROW_HDR + 1, 13), ws.Cells(lastRow, 14)).NumberFormat = "yyyy-mm-dd"
-        ws.Range(ws.Cells(ROW_HDR + 1, 22), ws.Cells(lastRow, 22)).NumberFormat = "yyyy-mm-dd"
+        ws.Range(ws.Cells(ROW_HDR + 1, 15), ws.Cells(lastRow, 16)).NumberFormat = "yyyy-mm-dd"
+        ws.Range(ws.Cells(ROW_HDR + 1, 23), ws.Cells(lastRow, 23)).NumberFormat = "yyyy-mm-dd"
         ' Copie cachee des valeurs originales F-G-H (detection des modifs)
         ws.Range(ws.Cells(ROW_HDR + 1, COL_ORIG), ws.Cells(lastRow, COL_ORIG + 1)).Value = _
             ws.Range(ws.Cells(ROW_HDR + 1, 6), ws.Cells(lastRow, 7)).Value
         ws.Range(ws.Cells(ROW_HDR + 1, COL_ORIG + 2), ws.Cells(lastRow, COL_ORIG + 2)).Value = _
-            ws.Range(ws.Cells(ROW_HDR + 1, 17), ws.Cells(lastRow, 17)).Value
+            ws.Range(ws.Cells(ROW_HDR + 1, 19), ws.Cells(lastRow, 19)).Value
         ws.Range(ws.Cells(ROW_HDR + 1, COL_ORIG + 3), ws.Cells(lastRow, COL_ORIG + 3)).Value = _
-            ws.Range(ws.Cells(ROW_HDR + 1, 18), ws.Cells(lastRow, 18)).Value
+            ws.Range(ws.Cells(ROW_HDR + 1, 9), ws.Cells(lastRow, 9)).Value
         Dim cles() As Variant: ReDim cles(1 To total, 1 To 1)
         For r = ROW_HDR + 1 To lastRow
             cles(r - ROW_HDR, 1) = CleLigne(ws, r)
         Next r
         ws.Range(ws.Cells(ROW_HDR + 1, COL_KEY), ws.Cells(lastRow, COL_KEY)).Value = cles
-        ws.Range(ws.Cells(ROW_HDR, COL_KEY), ws.Cells(ROW_HDR, COL_ORIG + 3)).Value = Array("cle", "orig F", "orig G", "orig Q", "orig R")
+        ws.Range(ws.Cells(ROW_HDR, COL_KEY), ws.Cells(ROW_HDR, COL_ORIG + 3)).Value = Array("cle", "orig F", "orig G", "orig S", "orig I")
         ws.Range(ws.Cells(1, COL_KEY), ws.Cells(1, COL_ORIG + 3)).EntireColumn.Hidden = True
         ' Filtre/tri sur tout le tableau, colonnes cachees incluses (elles suivent le tri)
         ws.Range(ws.Cells(ROW_HDR, 1), ws.Cells(lastRow, COL_ORIG + 3)).AutoFilter
@@ -787,8 +788,8 @@ Private Sub OrdonnerArbre(ws As Worksheet, r1 As Long, r2 As Long)
     For i = 1 To n
         r = r1 + i - 1
         If mProf(i) > 0 Then
-            ws.Cells(r, 10).IndentLevel = IIf(mProf(i) * 2 > 14, 14, mProf(i) * 2)
-            ws.Cells(r, 10).Value = "> " & ws.Cells(r, 10).Value
+            ws.Cells(r, 12).IndentLevel = IIf(mProf(i) * 2 > 14, 14, mProf(i) * 2)
+            ws.Cells(r, 12).Value = "> " & ws.Cells(r, 12).Value
         ElseIf mProf(i) = 0 Then
             nbDesc = 0
             Dim j As Long
@@ -796,8 +797,8 @@ Private Sub OrdonnerArbre(ws As Worksheet, r1 As Long, r2 As Long)
                 If mProf(j) <= 0 Then Exit For
                 nbDesc = nbDesc + 1
             Next j
-            ws.Range(ws.Cells(r, 5), ws.Cells(r, 10)).Font.Bold = True
-            If nbDesc > 0 Then ws.Cells(r, 10).Value = ws.Cells(r, 10).Value & "  [MAITRE: " & nbDesc & " liste(s) liee(s)]"
+            ws.Range(ws.Cells(r, 5), ws.Cells(r, 12)).Font.Bold = True
+            If nbDesc > 0 Then ws.Cells(r, 12).Value = ws.Cells(r, 12).Value & "  [MAITRE: " & nbDesc & " liste(s) liee(s)]"
         End If
     Next i
 End Sub
@@ -805,7 +806,7 @@ End Sub
 ' Racine = prix net (Q = Y), ou "Lie a" absent des resultats, ou liee a elle-meme
 Private Function EstRacine(i As Long) As Boolean
     Dim a As String: a = CStr(mData(i, 3))
-    If UCase(Trim(CStr(mData(i, 17)))) = "Y" Then EstRacine = True: Exit Function
+    If UCase(Trim(CStr(mData(i, 19)))) = "Y" Then EstRacine = True: Exit Function
     If CStr(mData(i, 6)) = CStr(mData(i, 5)) Then EstRacine = True: Exit Function
     EstRacine = Not mIdx.Exists(a & "|" & CStr(mData(i, 6)))
 End Function
@@ -846,8 +847,8 @@ Private Sub ColorerFamilles(ws As Worksheet, r1 As Long, r2 As Long)
     Dim r As Long, fam As Long
     For r = r1 To r2
         If CStr(ws.Cells(r, 1).Value) = "Liste de prix" Then
-            If ws.Cells(r, 10).IndentLevel = 0 Then fam = fam + 1
-            ws.Range(ws.Cells(r, 5), ws.Cells(r, 10)).Interior.Color = IIf(fam Mod 2 = 1, RGB(221, 235, 247), RGB(226, 239, 218))
+            If ws.Cells(r, 12).IndentLevel = 0 Then fam = fam + 1
+            ws.Range(ws.Cells(r, 5), ws.Cells(r, 12)).Interior.Color = IIf(fam Mod 2 = 1, RGB(221, 235, 247), RGB(226, 239, 218))
         End If
     Next r
 End Sub
@@ -921,7 +922,7 @@ Private Function FinaliserCouts(co As Object, ws As Worksheet, r1 As Long, r2 As
     Dim k As Long, prix As Double, moy As Double, ach As Double, dAch As Variant, pf As Double, dPf As Variant
     Dim cout As Double, srcC As String, dC As Variant
     For i = 1 To n
-        prix = Num(data(i, 18))
+        prix = Num(data(i, 9))
         moy = Num(data(i, COL_TMP)): ach = Num(data(i, COL_TMP + 1)): dAch = data(i, COL_TMP + 2)
         pf = Num(data(i, COL_TMP + 3)): dPf = d(CStr(data(i, 3)))
         cout = 0: srcC = "": dC = ""
@@ -964,12 +965,12 @@ Private Function FinaliserCouts(co As Object, ws As Worksheet, r1 As Long, r2 As
             For c = 1 To NB_COLS
                 out(k, c) = data(i, c)
             Next c
-            out(k, 20) = cout
-            out(k, 21) = srcC
-            If IsDate(dC) Then out(k, 22) = CDate(dC) Else out(k, 22) = ""
-            out(k, 23) = Round(cout * mFacteur, 2)
-            If prix < cout * mFacteur Then out(k, 24) = Round(cout * mFacteur - prix, 2) Else out(k, 24) = ""
-            out(k, 25) = (prix - cout) / cout
+            out(k, 21) = cout
+            out(k, 22) = srcC
+            If IsDate(dC) Then out(k, 23) = CDate(dC) Else out(k, 23) = ""
+            out(k, 24) = Round(cout * mFacteur, 2)
+            If prix < cout * mFacteur Then out(k, 25) = Round(cout * mFacteur - prix, 2) Else out(k, 25) = ""
+            out(k, 10) = (prix - cout) / cout
             If prix < cout Then out(k, 26) = "OUI" Else out(k, 26) = ""
             If dv.Exists(CStr(data(i, 3))) Then out(k, 27) = dv(CStr(data(i, 3))) Else out(k, 27) = 0
         End If
@@ -1016,8 +1017,8 @@ Private Sub AppliquerModifs(ws As Worksheet, avecCascade As Boolean)
     For r = ROW_HDR + 1 To lastRow
         If Different(ws.Cells(r, 6).Value2, ws.Cells(r, COL_ORIG).Value2) Or _
            Different(ws.Cells(r, 7).Value2, ws.Cells(r, COL_ORIG + 1).Value2) Or _
-           Different(ws.Cells(r, 17).Value2, ws.Cells(r, COL_ORIG + 2).Value2) Or _
-           Different(ws.Cells(r, 18).Value2, ws.Cells(r, COL_ORIG + 3).Value2) Then
+           Different(ws.Cells(r, 19).Value2, ws.Cells(r, COL_ORIG + 2).Value2) Or _
+           Different(ws.Cells(r, 9).Value2, ws.Cells(r, COL_ORIG + 3).Value2) Then
 
             If CStr(ws.Cells(r, 1).Value) <> "Liste de prix" Then
                 ignores = ignores + 1
@@ -1026,9 +1027,9 @@ Private Sub AppliquerModifs(ws As Worksheet, avecCascade As Boolean)
                 liste = CLng(ws.Cells(r, 5).Value)
                 lie = ws.Cells(r, 6).Value
                 fac = ws.Cells(r, 7).Value
-                pn = UCase(Trim(CStr(ws.Cells(r, 17).Value)))
-                pv = ws.Cells(r, 18).Value
-                pctI = ws.Cells(r, 9).Value2
+                pn = UCase(Trim(CStr(ws.Cells(r, 19).Value)))
+                pv = ws.Cells(r, 9).Value
+                pctI = ws.Cells(r, 11).Value2
                 ' % profit voulu (I) present et facteur inutilisable ou Lie a change -> facteur calcule a l'application
                 avecPct = False
                 If IsNumeric(pctI) And Trim(CStr(pctI)) <> "" Then
@@ -1040,12 +1041,12 @@ Private Sub AppliquerModifs(ws As Worksheet, avecCascade As Boolean)
                 End If
                 If avecPct Then fac = 1   ' provisoire, remplace a l'application
                 If pn <> "Y" And pn <> "N" Then
-                    erreurs = erreurs & vbCrLf & "Ligne " & r & ": Prix Net (Q) doit etre Y ou N"
+                    erreurs = erreurs & vbCrLf & "Ligne " & r & ": Prix Net (S) doit etre Y ou N"
                 ElseIf pn = "Y" Then
                     If Not IsNumeric(pv) Or Trim(CStr(pv)) = "" Then
-                        erreurs = erreurs & vbCrLf & "Ligne " & r & ": Prix vente (R) invalide"
+                        erreurs = erreurs & vbCrLf & "Ligne " & r & ": Prix vente (I) invalide"
                     ElseIf CDbl(pv) <= 0 Then
-                        erreurs = erreurs & vbCrLf & "Ligne " & r & ": Prix vente (R) doit etre > 0"
+                        erreurs = erreurs & vbCrLf & "Ligne " & r & ": Prix vente (I) doit etre > 0"
                     Else
                         nb = nb + 1
                         ops(1, nb) = art: ops(2, nb) = liste: ops(3, nb) = 0
@@ -1053,8 +1054,8 @@ Private Sub AppliquerModifs(ws As Worksheet, avecCascade As Boolean)
                         If nb <= 25 Then resumeTxt = resumeTxt & vbCrLf & art & "  liste " & liste & _
                             " -> PRIX NET " & Format(CDbl(pv), "0.00")
                     End If
-                ElseIf Different(ws.Cells(r, 18).Value2, ws.Cells(r, COL_ORIG + 3).Value2) Then
-                    erreurs = erreurs & vbCrLf & "Ligne " & r & ": prix modifie en R -> mettre Y en Q (prix net)"
+                ElseIf Different(ws.Cells(r, 9).Value2, ws.Cells(r, COL_ORIG + 3).Value2) Then
+                    erreurs = erreurs & vbCrLf & "Ligne " & r & ": prix modifie en I -> mettre Y en S (prix net)"
                 ElseIf Not IsNumeric(lie) Or Trim(CStr(lie)) = "" Then
                     erreurs = erreurs & vbCrLf & "Ligne " & r & ": 'Lie a' invalide"
                 ElseIf CLng(lie) < -2 Or CLng(lie) = 0 Then
@@ -1070,7 +1071,7 @@ Private Sub AppliquerModifs(ws As Worksheet, avecCascade As Boolean)
                     ops(1, nb) = art: ops(2, nb) = liste: ops(3, nb) = CLng(lie)
                     ops(4, nb) = CDbl(fac): ops(5, nb) = "N": ops(6, nb) = 0
                     ops(7, nb) = "": ops(8, nb) = 0
-                    If avecPct Then ops(7, nb) = CDbl(pctI): ops(8, nb) = Num(ws.Cells(r, 20).Value2)
+                    If avecPct Then ops(7, nb) = CDbl(pctI): ops(8, nb) = Num(ws.Cells(r, 21).Value2)
                     If nb <= 25 Then resumeTxt = resumeTxt & vbCrLf & art & "  liste " & liste & " -> lie a " & CLng(lie) & _
                         IIf(avecPct, "  profit " & CDbl(pctI) & "% (facteur calcule)", "  x" & CDbl(fac))
                 End If
@@ -1080,14 +1081,14 @@ Private Sub AppliquerModifs(ws As Worksheet, avecCascade As Boolean)
 
     If erreurs <> "" Then MsgBox "Corriger avant d'appliquer:" & erreurs, vbExclamation: Exit Sub
     If nb = 0 Then
-        MsgBox "Aucune modification detectee dans F-G-Q-R (lignes 'Liste de prix')." & _
+        MsgBox "Aucune modification detectee dans F-G-I-S (lignes 'Liste de prix')." & _
             IIf(ignores > 0, vbCrLf & ignores & " modif(s) sur prix speciaux ignoree(s).", ""), vbInformation
         Exit Sub
     End If
     If nb > 25 Then resumeTxt = resumeTxt & vbCrLf & "... et " & (nb - 25) & " autres"
     If MsgBox(nb & " prix a modifier dans SAP:" & resumeTxt & vbCrLf & vbCrLf & _
               "Prix Net N = prix recalcule (prix liste de base x facteur)." & vbCrLf & _
-              "Prix Net Y = Lie a 0, Facteur 0, prix = colonne R." & _
+              "Prix Net Y = Lie a 0, Facteur 0, prix = colonne I." & _
               IIf(ignores > 0, vbCrLf & ignores & " modif(s) sur prix speciaux ignoree(s).", "") & vbCrLf & vbCrLf & _
               "CONFIRMER?", vbYesNo + vbQuestion, "Modifier SAP") <> vbYes Then Exit Sub
 
@@ -1189,7 +1190,7 @@ End Sub
 ' Cle d'identification d'une ligne de resultat
 Private Function CleLigne(ws As Worksheet, r As Long) As String
     CleLigne = CStr(ws.Cells(r, 1).Value) & "|" & CStr(ws.Cells(r, 3).Value) & "|" & _
-               CStr(ws.Cells(r, 5).Value) & "|" & CStr(ws.Cells(r, 11).Value)
+               CStr(ws.Cells(r, 5).Value) & "|" & CStr(ws.Cells(r, 13).Value)
 End Function
 
 ' Compare deux valeurs : numerique avec tolerance, sinon texte (majuscules, sans espaces)
@@ -1367,9 +1368,9 @@ try {
     Write-Host "VBA injecte avec succes!"
     # Code de feuille "Recherche article" : surlignage jaune des cellules modifiees
     $sheetCode = @'
-' Colonnes : F=6 Lie a, G=7 Facteur, H=8 Prix base, I=9 % profit voulu (facteur),
-'            Q=17 Prix Net, R=18 Prix vente, S=19 % marge (prix net), T=20 Cout retenu
-' Originaux caches : 41=F, 42=G, 43=Q, 44=R
+' Colonnes : F=6 Lie a, G=7 Facteur, H=8 Prix base, I=9 Prix vente, J=10 Profit %, K=11 % profit voulu (facteur),
+'            S=19 Prix Net, T=20 % marge (prix net), U=21 Cout retenu
+' Originaux caches : 41=F, 42=G, 43=S (prix net), 44=I (prix vente)
 Private Sub Worksheet_Change(ByVal Target As Range)
     Dim zone As Range, c As Range, r As Long
     ' Choix de la base de cout (I3) -> relancer la recherche
@@ -1380,8 +1381,8 @@ Private Sub Worksheet_Change(ByVal Target As Range)
     Dim cout As Double, base As Double, pctV As Double
     On Error GoTo Fin
 
-    ' 1) I = % profit voulu -> Facteur (G) = cout retenu x (1 + %) / prix base   [prix a facteur]
-    Set zone = Application.Intersect(Target, Me.Range("I6:I100000"))
+    ' 1) K = % profit voulu -> Facteur (G) = cout retenu x (1 + %) / prix base   [prix a facteur]
+    Set zone = Application.Intersect(Target, Me.Range("K6:K100000"))
     If Not zone Is Nothing Then
         If zone.Cells.Count <= 5000 Then
             For Each c In zone.Cells
@@ -1391,8 +1392,8 @@ Private Sub Worksheet_Change(ByVal Target As Range)
                         MsgBox "Ligne " & r & ": seulement pour les lignes 'Liste de prix'.", vbExclamation
                     Else
                         ' Un facteur -> ce n'est plus un prix net
-                        If UCase(Trim(CStr(Me.Cells(r, 17).Value2))) <> "N" Then Me.Cells(r, 17).Value = "N"
-                        cout = CDbl(Me.Cells(r, 20).Value2)
+                        If UCase(Trim(CStr(Me.Cells(r, 19).Value2))) <> "N" Then Me.Cells(r, 19).Value = "N"
+                        cout = CDbl(Me.Cells(r, 21).Value2)
                         base = 0
                         If IsNumeric(Me.Cells(r, 8).Value2) And Trim(CStr(Me.Cells(r, 8).Value2)) <> "" Then base = CDbl(Me.Cells(r, 8).Value2)
                         If base > 0 And CStr(Me.Cells(r, 6).Value2) = CStr(Me.Cells(r, 41).Value2) Then
@@ -1407,8 +1408,8 @@ Private Sub Worksheet_Change(ByVal Target As Range)
         End If
     End If
 
-    ' 2) S = % marge -> Prix vente (R) = cout retenu / (1 - %), Prix Net (Q) = Y   [prix net]
-    Set zone = Application.Intersect(Target, Me.Range("S6:S100000"))
+    ' 2) T = % marge -> Prix vente (I) = cout retenu / (1 - %), Prix Net (S) = Y   [prix net]
+    Set zone = Application.Intersect(Target, Me.Range("T6:T100000"))
     If Not zone Is Nothing Then
         If zone.Cells.Count <= 5000 Then
             For Each c In zone.Cells
@@ -1420,16 +1421,16 @@ Private Sub Worksheet_Change(ByVal Target As Range)
                     ElseIf pctV >= 100 Or pctV < 0 Then
                         MsgBox "Ligne " & r & ": % marge doit etre entre 0 et 99.", vbExclamation
                     Else
-                        cout = CDbl(Me.Cells(r, 20).Value2)
-                        Me.Cells(r, 18).Value = Round(cout / (1 - pctV / 100), 2)
-                        If UCase(Trim(CStr(Me.Cells(r, 17).Value2))) <> "Y" Then Me.Cells(r, 17).Value = "Y"
+                        cout = CDbl(Me.Cells(r, 21).Value2)
+                        Me.Cells(r, 9).Value = Round(cout / (1 - pctV / 100), 2)
+                        If UCase(Trim(CStr(Me.Cells(r, 19).Value2))) <> "Y" Then Me.Cells(r, 19).Value = "Y"
                     End If
                 End If
             Next c
         End If
     End If
 
-    ' 3) Facteur (G) modifie sur un prix net -> Prix Net (Q) = N
+    ' 3) Facteur (G) modifie sur un prix net -> Prix Net (S) = N
     Set zone = Application.Intersect(Target, Me.Range("G6:G100000"))
     If Not zone Is Nothing Then
         If zone.Cells.Count <= 5000 Then
@@ -1437,14 +1438,14 @@ Private Sub Worksheet_Change(ByVal Target As Range)
                 r = c.Row
                 If Trim(CStr(Me.Cells(r, 3).Value)) <> "" And CStr(Me.Cells(r, 1).Value) = "Liste de prix" _
                    And IsNumeric(c.Value2) And Trim(CStr(c.Value2)) <> "" Then
-                    If CDbl(c.Value2) > 0 And UCase(Trim(CStr(Me.Cells(r, 17).Value2))) = "Y" Then Me.Cells(r, 17).Value = "N"
+                    If CDbl(c.Value2) > 0 And UCase(Trim(CStr(Me.Cells(r, 19).Value2))) = "Y" Then Me.Cells(r, 19).Value = "N"
                 End If
             Next c
         End If
     End If
 
-    ' 4) Surligne en jaune F-G-Q-R modifiees
-    Set zone = Application.Intersect(Target, Me.Range("F6:G100000,Q6:R100000"))
+    ' 4) Surligne en jaune F-G-I-S modifiees
+    Set zone = Application.Intersect(Target, Me.Range("F6:G100000,I6:I100000,S6:S100000"))
     If zone Is Nothing Then Exit Sub
     If zone.Cells.Count > 5000 Then Exit Sub
     Dim col As Long, a As Variant, o As Variant, dif As Boolean
@@ -1454,7 +1455,7 @@ Private Sub Worksheet_Change(ByVal Target As Range)
             Select Case c.Column
                 Case 6: col = 41
                 Case 7: col = 42
-                Case 17: col = 43
+                Case 19: col = 43
                 Case Else: col = 44
             End Select
             a = c.Value2: o = Me.Cells(r, col).Value2
@@ -1497,7 +1498,7 @@ Write-Host "  Boutons (ou Alt+F8):"
 Write-Host "    - ChargerGroupesEtListes : Charge groupes + listes de SAP"
 Write-Host "    - AnalyserVentesPerte    : Trouve prix vente < cout moyen"
 Write-Host "    - RechercherArticle      : Meme analyse pour un/des articles"
-Write-Host "    - AppliquerModifsArticle : Ecrit F-G-Q-R dans SAP + prix des listes liees"
-Write-Host "    - AppliquerModifsVentesPerte : Ecrit F-G-Q-R dans SAP + prix des listes liees"
+Write-Host "    - AppliquerModifsArticle : Ecrit F-G-I-S dans SAP + prix des listes liees"
+Write-Host "    - AppliquerModifsVentesPerte : Ecrit F-G-I-S dans SAP + prix des listes liees"
 Write-Host "    - AnnulerDerniereModif   : Restaure les prix d'avant la derniere modif"
 Write-Host "====================================="
