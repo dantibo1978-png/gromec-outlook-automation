@@ -99,6 +99,19 @@ $wsArt.Range("Q5:S5").Interior.Color = 0x008000
 $wsRes.Range("F5:G5").Interior.Color = 0x008000
 $wsRes.Range("I5").Interior.Color = 0x008000
 $wsRes.Range("Q5:S5").Interior.Color = 0x008000
+# Bloc couts (Recherche article) : K2:P3 + choix de la base de calcul en O3 (liste deroulante)
+$lbl = @{ "K2"="Cout moyen mag 10:"; "K3"="Dernier prix paye:"; "N2"="Prix fourn. (L2):"; "N3"="Calcul a partir de:" }
+foreach ($k in $lbl.Keys) { $wsArt.Range($k).Value2 = $lbl[$k]; $wsArt.Range($k).Font.Bold = $true; $wsArt.Range($k).HorizontalAlignment = -4152 }
+$wsArt.Range("AV1").Value2 = "Auto (plus recent)"
+$wsArt.Range("AV2").Value2 = "Moyen"
+$wsArt.Range("AV3").Value2 = "Achat"
+$wsArt.Range("AV4").Value2 = "Fourn."
+$wsArt.Columns("AV:AV").Hidden = $true
+$wsArt.Range("O3").Value2 = "Auto (plus recent)"
+$wsArt.Range("O3").Interior.Color = 0xCCFFFF
+$wsArt.Range("O3").Borders.LineStyle = 1
+$wsArt.Range("O3").Font.Bold = $true
+try { $wsArt.Range("O3").Validation.Add(3, 1, 1, "=`$AV`$1:`$AV`$4") | Out-Null } catch { Write-Host "Liste deroulante O3 non creee: $($_.Exception.Message)" }
 $wsArt.Cells(3,3).Value2 = "<- profit min % sur cout retenu (ex: 15). Toutes les listes sont affichees. Orange pale = sous le profit min (W = prix min, X = manque). ROUGE = a perte."
 $wsArt.Cells(4,6).Value2 = "Modifiable (vert) -> bouton Appliquer. Facteur: I = % profit voulu. Prix net: S = % marge."
 $wsArt.Cells(4,6).Font.Italic = $true
@@ -463,6 +476,10 @@ Public Sub AnalyserVentesPerte()
     LancerAnalyse ThisWorkbook.Sheets("Ventes a perte"), False
 End Sub
 
+Public Sub RechercherArticleSilencieux()
+    LancerAnalyse ThisWorkbook.Sheets("Recherche article"), True, True
+End Sub
+
 Public Sub RechercherArticle()
     LancerAnalyse ThisWorkbook.Sheets("Recherche article"), True
 End Sub
@@ -533,6 +550,7 @@ Private Sub LancerAnalyse(ws As Worksheet, parArticle As Boolean, Optional silen
         ws.Range("C:D").EntireColumn.Hidden = False
         ws.Cells(ROW_HDR, 2).Value = "Groupe"
         ws.Cells(1, 1).Value = "RECHERCHE PAR ARTICLE - Prix de vente < Cout retenu"
+        ws.Range("L2:M3,O2:P2").ClearContents
     End If
 
     ' --- Morceaux SQL communs ---
@@ -606,7 +624,9 @@ Private Sub LancerAnalyse(ws As Worksheet, parArticle As Boolean, Optional silen
 
     Dim total As Long: total = n1 + n2 + n3 + n4
     ' Cout retenu (source la plus recente) + filtre final
-    If total > 0 Then total = FinaliserCouts(co, ws, ROW_HDR + 1, ROW_HDR + total, parArticle)
+    Dim baseCout As String: baseCout = "Auto"
+    If parArticle Then baseCout = Trim(CStr(ws.Range("O3").Value))
+    If total > 0 Then total = FinaliserCouts(co, ws, ROW_HDR + 1, ROW_HDR + total, parArticle, baseCout)
     Dim lastRow As Long: lastRow = ROW_HDR + total
     ' Recompter par source apres filtre
     n1 = 0: n2 = 0: n3 = 0: n4 = 0
@@ -839,7 +859,7 @@ End Sub
 '  Colonnes brutes temporaires 30-33 : cout moyen, dernier prix paye, date dernier achat, prix liste 2.
 '  Garde seulement les lignes ou prix < cout retenu x (1 + profit min). Retourne le nb de lignes gardees.
 ' ==========================================
-Private Function FinaliserCouts(co As Object, ws As Worksheet, r1 As Long, r2 As Long, Optional garderTout As Boolean = False) As Long
+Private Function FinaliserCouts(co As Object, ws As Worksheet, r1 As Long, r2 As Long, Optional garderTout As Boolean = False, Optional baseCout As String = "Auto") As Long
     If r2 < r1 Then Exit Function
     Dim n As Long: n = r2 - r1 + 1
     Dim data As Variant: data = ws.Range(ws.Cells(r1, 1), ws.Cells(r2, COL_TMP + 3)).Value
@@ -919,6 +939,22 @@ Private Function FinaliserCouts(co As Object, ws As Worksheet, r1 As Long, r2 As
             cout = pf: srcC = "Fourn.": dC = dPf
         ElseIf moy > 0 Then
             cout = moy: srcC = "Moyen": dC = ""
+        End If
+        ' Base de calcul imposee (Recherche article, case O3) si la source existe
+        Select Case baseCout
+            Case "Moyen": If moy > 0 Then cout = moy: srcC = "Moyen": dC = ""
+            Case "Achat": If ach > 0 Then cout = ach: srcC = "Achat": dC = dAch
+            Case "Fourn.": If pf > 0 Then cout = pf: srcC = "Fourn.": dC = dPf
+        End Select
+        ' Bloc d'information des couts (Recherche article, 1er article)
+        If garderTout And i = 1 Then
+            ws.Range("L2").Value = IIf(moy > 0, moy, "-")
+            ws.Range("L3").Value = IIf(ach > 0, ach, "-")
+            If IsDate(dAch) Then ws.Range("M3").Value = CDate(dAch)
+            ws.Range("O2").Value = IIf(pf > 0, pf, "-")
+            If IsDate(dPf) Then ws.Range("P2").Value = CDate(dPf)
+            ws.Range("L2:L3,O2").NumberFormat = "#,##0.00"
+            ws.Range("M3,P2").NumberFormat = "yyyy-mm-dd"
         End If
         If cout > 0 And prix > 0 And (garderTout Or prix < cout * mFacteur) Then
             k = k + 1
@@ -1333,6 +1369,11 @@ try {
 ' Originaux caches : 41=F, 42=G, 43=Q, 44=R
 Private Sub Worksheet_Change(ByVal Target As Range)
     Dim zone As Range, c As Range, r As Long
+    ' Choix de la base de cout (O3) -> relancer la recherche
+    If Me.Name = "Recherche article" And Not Application.Intersect(Target, Me.Range("O3")) Is Nothing Then
+        If Trim(CStr(Me.Range("B2").Value)) <> "" Then Application.Run "RechercherArticleSilencieux"
+        Exit Sub
+    End If
     Dim cout As Double, base As Double, pctV As Double
     On Error GoTo Fin
 
