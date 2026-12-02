@@ -1149,16 +1149,16 @@ Public Sub CorrigerTousIncoherents()
     Dim ws As Worksheet: Set ws = ThisWorkbook.Sheets("Prix incoherents")
     Dim lastRow As Long: lastRow = ws.Cells(ws.Rows.Count, 1).End(xlUp).Row
     If lastRow <= ROW_HDR Then MsgBox "Aucune ligne. Faire 'Chercher prix incoherents' d'abord.", vbExclamation: Exit Sub
-    Dim r As Long, nb As Long, arts() As String, listes() As Long, lies() As Long
-    ReDim arts(1 To lastRow): ReDim listes(1 To lastRow): ReDim lies(1 To lastRow)
+    Dim r As Long, cles As Object: Set cles = CreateObject("Scripting.Dictionary")
+    Dim cle As String
     For r = ROW_HDR + 1 To lastRow
         If Not ws.Rows(r).Hidden And Trim(CStr(ws.Cells(r, 1).Value)) <> "" And IsNumeric(ws.Cells(r, 4).Value) Then
-            nb = nb + 1
-            arts(nb) = CStr(ws.Cells(r, 1).Value): listes(nb) = CLng(ws.Cells(r, 4).Value): lies(nb) = CLng(Num(ws.Cells(r, 6).Value2))
+            cle = CStr(ws.Cells(r, 1).Value) & "|" & CLng(ws.Cells(r, 4).Value)
+            If Not cles.Exists(cle) Then cles.Add cle, True
         End If
     Next r
-    If nb = 0 Then MsgBox "Aucune ligne visible.", vbExclamation: Exit Sub
-    If MsgBox("Corriger les " & nb & " ligne(s) VISIBLES du tableau ?" & vbCrLf & vbCrLf & _
+    If cles.Count = 0 Then MsgBox "Aucune ligne visible.", vbExclamation: Exit Sub
+    If MsgBox("Corriger les " & cles.Count & " ligne(s) VISIBLES du tableau ?" & vbCrLf & vbCrLf & _
               "Prix = prix base x facteur (arrondi 2 decimales). Lie a et facteur inchanges." & vbCrLf & _
               "Les listes liees a ces listes suivent aussi (comme dans SAP)." & vbCrLf & _
               "Listes " & LISTES_PROTEGEES & " jamais modifiees. Annulable (bouton Annuler)." & vbCrLf & vbCrLf & "CONFIRMER?", _
@@ -1167,55 +1167,90 @@ Public Sub CorrigerTousIncoherents()
     Application.StatusBar = "Connexion SAP..."
     Dim co As Object: Set co = ConnectSAP()
     If co Is Nothing Then Application.StatusBar = False: Exit Sub
+    Dim t0 As Double: t0 = Timer
 
     Dim fso As Object, fU As Object
     Set fso = CreateObject("Scripting.FileSystemObject")
     Set fU = fso.CreateTextFile(UndoPath(), True)
     fU.WriteLine "# " & Format(Now, "yyyy-mm-dd hh:nn:ss") & " " & mSapUser
     fU.WriteLine "@" & ws.Name
-    mSkipManuel = 0
 
-    Dim k As Long, ok As Long, ko As String, nCasc As Long, nc As Long, a As String
-    For k = 1 To nb
-        Application.StatusBar = "Correction " & k & "/" & nb & " - " & arts(k) & " liste " & listes(k)
-        a = Replace(arts(k), "'", "''")
-        On Error Resume Next
-        If InStr("," & LISTES_PROTEGEES & ",", "," & listes(k) & ",") > 0 Then
-            ko = ko & vbCrLf & arts(k) & " liste " & listes(k) & ": liste protegee, non modifiee"
-        Else
-            SauverAncien co, fU, arts(k), listes(k)
-            If Err.Number <> 0 Then
-                ko = ko & vbCrLf & arts(k) & " liste " & listes(k) & ": sauvegarde impossible, non modifie": Err.Clear
-            Else
-                RunQuery co, "UPDATE ""ITM1"" AS T0 SET ""Price"" = ROUND(" & PrixBaseSQL(lies(k)) & " * T0.""Factor"", 2)" & _
-                    " WHERE T0.""ItemCode"" = '" & a & "' AND T0.""PriceList"" = " & listes(k) & _
-                    " AND T0.""BasePLNum"" = " & lies(k) & " AND IFNULL(T0.""Ovrwritten"", 'N') <> 'Y' AND T0.""Factor"" > 0" & _
-                    " AND IFNULL(" & PrixBaseSQL(lies(k)) & ", 0) > 0"
-                If Err.Number <> 0 Then
-                    ko = ko & vbCrLf & arts(k) & " liste " & listes(k) & ": " & Err.Description: Err.Clear
-                Else
-                    ok = ok + 1
-                    WriteLog "CORRIGE " & arts(k) & " liste " & listes(k) & " = base " & lies(k) & " x facteur"
-                    nc = 0
-                    nc = Cascade(co, fU, arts(k), listes(k))
-                    If Err.Number <> 0 Then ko = ko & vbCrLf & arts(k) & " listes liees a " & listes(k) & ": " & Err.Description: Err.Clear
-                    nCasc = nCasc + nc
-                End If
-            End If
-        End If
-        On Error GoTo 0
-    Next k
+    Dim total As Long, nLiees As Long, msgErr As String
+    On Error Resume Next
+    total = CorrigerEnMasse(co, fU, cles, nLiees)
+    If Err.Number <> 0 Then msgErr = Err.Description: Err.Clear
+    On Error GoTo 0
     fU.Close
+    WriteLog "CORRIGE INCOHERENTS (masse): " & total & " prix dont " & nLiees & " listes liees" & IIf(msgErr <> "", " ERREUR: " & msgErr, "")
     On Error Resume Next
     co.Disconnect: Set co = Nothing
     On Error GoTo 0
     Application.StatusBar = False
 
-    MsgBox ok & " prix corriges." & vbCrLf & nCasc & " recalcul(s) de listes liees." & _
-        IIf(ko <> "", vbCrLf & vbCrLf & "Erreurs:" & ko, "") & vbCrLf & vbCrLf & _
-        "Bouton 'Annuler derniere modif' pour revenir en arriere.", IIf(ko = "", vbInformation, vbExclamation), "Corriger prix incoherents"
+    MsgBox (total - nLiees) & " prix corriges + " & nLiees & " liste(s) liee(s) recalculee(s), en " & Format(Timer - t0, "0") & " s." & _
+        IIf(msgErr <> "", vbCrLf & vbCrLf & "Erreur: " & msgErr, "") & vbCrLf & vbCrLf & _
+        "Bouton 'Annuler derniere modif' pour revenir en arriere.", IIf(msgErr = "", vbInformation, vbExclamation), "Corriger prix incoherents"
     ChercherIncoherentsInterne True
 End Sub
+
+' Corrige en masse une liste de cles "article|liste" puis, par vagues, leurs listes liees.
+' 3 requetes par lot de 300 cles (sauvegarde, correction, listes liees) au lieu de plusieurs par ligne.
+' Retourne le nb total de prix corriges ; nLiees = nb de listes liees recalculees.
+Private Function CorrigerEnMasse(co As Object, fU As Object, cles As Object, ByRef nLiees As Long) As Long
+    Dim condLigne As String
+    condLigne = " AND IFNULL(x.""Ovrwritten"", 'N') <> 'Y' AND x.""Factor"" > 0 AND x.""BasePLNum"" <> 0" & _
+                " AND x.""BasePLNum"" <> x.""PriceList"" AND x.""PriceList"" NOT IN (" & LISTES_PROTEGEES & ")" & _
+                " AND IFNULL(" & BaseIncSQL() & ", 0) > 0"
+    Dim vus As Object: Set vus = CreateObject("Scripting.Dictionary")
+    Dim vague As Object: Set vague = cles
+    Dim suivante As Object, k As Variant, lot As String, nb As Long, i As Long, keys As Variant
+    Dim rs As Object, n As Long, r As Long, total As Long, numVague As Long, cle As String
+
+    Do While vague.Count > 0 And numVague < 20
+        numVague = numVague + 1
+        Set suivante = CreateObject("Scripting.Dictionary")
+        For Each k In vague.Keys
+            If Not vus.Exists(k) Then vus.Add k, True
+        Next k
+        keys = vague.Keys
+        lot = "": nb = 0
+        For i = 0 To vague.Count - 1
+            If lot <> "" Then lot = lot & ","
+            lot = lot & "'" & Replace(CStr(keys(i)), "'", "''") & "'"
+            nb = nb + 1
+            If nb = 300 Or i = vague.Count - 1 Then
+                Application.StatusBar = "Correction en masse - vague " & numVague & " (" & (i + 1) & "/" & vague.Count & ")"
+                Dim w As String: w = " WHERE x.""ItemCode"" || '|' || TO_VARCHAR(x.""PriceList"") IN (" & lot & ")" & condLigne
+                ' 1) Sauvegarde
+                Set rs = RunQuery(co, "SELECT x.""ItemCode"", x.""PriceList"", x.""BasePLNum"", x.""Factor"", IFNULL(x.""Ovrwritten"", 'N') AS ""Ovr"", x.""Price"" FROM ""ITM1"" x" & w)
+                n = RC(rs)
+                For r = 1 To n
+                    fU.WriteLine CStr(GF(rs, "ItemCode")) & vbTab & CLng(Num(GF(rs, "PriceList"))) & vbTab & CLng(Num(GF(rs, "BasePLNum"))) & vbTab & _
+                        Trim(Str(Num(GF(rs, "Factor")))) & vbTab & CStr(GF(rs, "Ovr")) & vbTab & Trim(Str(Num(GF(rs, "Price"))))
+                    MN rs
+                Next r
+                ' 2) Correction
+                If n > 0 Then RunQuery co, "UPDATE ""ITM1"" AS x SET ""Price"" = ROUND(" & BaseIncSQL() & " * x.""Factor"", 2)" & w
+                total = total + n
+                If numVague > 1 Then nLiees = nLiees + n
+                ' 3) Listes liees a ces listes (vague suivante)
+                Set rs = RunQuery(co, "SELECT x.""ItemCode"", x.""PriceList"" FROM ""ITM1"" x" & _
+                    " WHERE x.""ItemCode"" || '|' || TO_VARCHAR(x.""BasePLNum"") IN (" & lot & ")" & condLigne)
+                n = RC(rs)
+                For r = 1 To n
+                    cle = CStr(GF(rs, "ItemCode")) & "|" & CLng(Num(GF(rs, "PriceList")))
+                    If Not vus.Exists(cle) And Not suivante.Exists(cle) Then suivante.Add cle, True
+                    MN rs
+                Next r
+                lot = "": nb = 0
+                DoEvents
+            End If
+        Next i
+        Set vague = suivante
+    Loop
+    CorrigerEnMasse = total
+End Function
+
 
 ' ==========================================
 '  COPIER LA STRUCTURE DE PRIX d'un article modele vers le(s) article(s) en B2
