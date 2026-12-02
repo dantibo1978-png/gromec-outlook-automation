@@ -3401,6 +3401,15 @@ function Invoke-TraiterNouveauCourriel {
             # On marque l'email [ACT] -- NE PAS traiter comme confirmation normale
             # car le fournisseur conteste les prix/quantites du PO
             Set-PrefixeSujet $MailItem "[ACT $pctAffiche%]"
+            try {
+                $catACT = "Action requise"
+                $ns = $MailItem.Application.GetNamespace("MAPI")
+                $existe = $false
+                foreach ($cat in $ns.Categories) { if ($cat.Name -eq $catACT) { $existe = $true; break } }
+                if (-not $existe) { $ns.Categories.Add($catACT, 3) }  # 3 = olCategoryColorOrange
+                $MailItem.Categories = $catACT
+                $MailItem.Save()
+            } catch {}
             Write-Log "INFO  ACTION_REQUISE ($pctAffiche%) : $($MailItem.Subject)"
             Save-SiContientBC $MailItem
             if (-not $ForcerTraitement) { Set-ConversationTraitee $convID }
