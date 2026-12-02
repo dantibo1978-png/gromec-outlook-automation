@@ -32,6 +32,8 @@ $wsLst = $wb.Sheets.Add([System.Reflection.Missing]::Value, $wsGrp)
 $wsLst.Name = "Listes"
 $wsArt = $wb.Sheets.Add([System.Reflection.Missing]::Value, $wsRes)
 $wsArt.Name = "Recherche article"
+$wsInc = $wb.Sheets.Add([System.Reflection.Missing]::Value, $wsArt)
+$wsInc.Name = "Prix incoherents"
 
 function Set-Header($ws, $row, $headers, $color) {
     for ($i = 0; $i -lt $headers.Count; $i++) {
@@ -153,6 +155,36 @@ try {
 } catch {
     Write-Host "Boutons non crees (utiliser Alt+F8): $($_.Exception.Message)"
 }
+
+# ===== ONGLET PRIX INCOHERENTS =====
+$wsInc.Cells(1,1).Value2 = "PRIX INCOHERENTS - prix <> prix base x facteur (toutes les listes sauf 1, 2, 3)"
+$wsInc.Cells(1,1).Font.Bold = $true
+$wsInc.Cells(1,1).Font.Size = 14
+$wsInc.Rows(1).RowHeight = 30
+$wsInc.Cells(2,1).Value2 = "Groupe Gromec:"
+$wsInc.Cells(2,1).Font.Bold = $true
+$wsInc.Cells(2,2).NumberFormat = "@"
+$wsInc.Cells(2,2).Interior.Color = 0xCCFFFF
+$wsInc.Cells(2,2).Borders.LineStyle = 1
+$wsInc.Cells(2,3).Value2 = "<- code groupe (ex: 716 ou 716,101). Vide = tous les articles."
+$wsInc.Cells(2,3).Font.Italic = $true
+$wsInc.Cells(2,3).Font.Color = 0x808080
+Set-Header $wsInc 5 @("Article","Description","Groupe","Liste #","Nom liste","Lie a","Facteur","Prix base","Prix actuel","Prix calcule","Ecart") 0x800080
+$wIncW = @(14,40,28,7,28,7,8,10,10,10,9)
+for ($i = 0; $i -lt $wIncW.Count; $i++) { $wsInc.Columns($i + 1).ColumnWidth = $wIncW[$i] }
+$wsInc.Columns("A:A").NumberFormat = "@"
+$wsInc.Columns("G:K").NumberFormat = "#,##0.00"
+try {
+    $bi1 = $wsInc.Buttons().Add($wsInc.Range("F1").Left, 2, 170, 26)
+    $bi1.Text = "Chercher prix incoherents"
+    $bi1.OnAction = "ChercherIncoherents"
+    $bi2 = $wsInc.Buttons().Add($wsInc.Range("F1").Left + 180, 2, 170, 26)
+    $bi2.Text = "Corriger tout dans SAP"
+    $bi2.OnAction = "CorrigerTousIncoherents"
+    $bi3 = $wsInc.Buttons().Add($wsInc.Range("F1").Left + 360, 2, 160, 26)
+    $bi3.Text = "Annuler derniere modif"
+    $bi3.OnAction = "AnnulerDerniereModif"
+} catch { Write-Host "Boutons Prix incoherents non crees: $($_.Exception.Message)" }
 
 # ===== ONGLET GROUPES =====
 $wsGrp.Cells(1,1).Value2 = "Liste des groupes. Taper le code (colonne A) dans la case B2 de l'onglet Ventes a perte."
@@ -1033,6 +1065,140 @@ End Function
 '  + prix des listes liees, avec sauvegarde pour annulation
 ' ==========================================
 ' ==========================================
+'  ONGLET "Prix incoherents" : tous les articles / toutes les listes (sauf 1, 2, 3)
+'  Ligne incoherente = liste a facteur (Manuellement non coche) dont Prix <> ROUND(prix base x facteur, 2)
+' ==========================================
+' Prix de base d'une ligne ITM1 alias x (sous-requetes seulement : utilisable dans SELECT et UPDATE)
+Private Function BaseIncSQL() As String
+    BaseIncSQL = "(CASE WHEN x.""BasePLNum"" = -1 THEN (SELECT o.""LastPurPrc"" FROM ""OITM"" o WHERE o.""ItemCode"" = x.""ItemCode"")" & _
+        " WHEN x.""BasePLNum"" = -2 THEN (SELECT o.""LstEvlPric"" FROM ""OITM"" o WHERE o.""ItemCode"" = x.""ItemCode"")" & _
+        " ELSE (SELECT pb.""Price"" FROM ""ITM1"" pb WHERE pb.""ItemCode"" = x.""ItemCode"" AND pb.""PriceList"" = x.""BasePLNum"") END)"
+End Function
+
+' Condition WHERE (sur ITM1 alias x) des lignes incoherentes, avec filtre groupe Gromec
+Private Function CondIncSQL(gro As String) As String
+    Dim b As String: b = BaseIncSQL()
+    CondIncSQL = " IFNULL(x.""Ovrwritten"", 'N') <> 'Y' AND x.""Factor"" > 0 AND x.""BasePLNum"" <> 0" & _
+        " AND x.""BasePLNum"" <> x.""PriceList"" AND x.""PriceList"" NOT IN (" & LISTES_PROTEGEES & ")" & _
+        " AND IFNULL(" & b & ", 0) > 0 AND ABS(x.""Price"" - ROUND(" & b & " * x.""Factor"", 2)) > 0.005" & _
+        " AND x.""ItemCode"" IN (SELECT i.""ItemCode"" FROM ""OITM"" i JOIN ""OITB"" g ON g.""ItmsGrpCod"" = i.""ItmsGrpCod""" & _
+        "   WHERE IFNULL(i.""frozenFor"", 'N') <> 'Y' AND UPPER(LEFT(i.""ItemCode"", 2)) NOT IN (" & PREFIXES_EXCLUS & ")" & _
+        IIf(gro <> "", " AND LEFT(g.""ItmsGrpNam"", 3) IN (" & gro & ")", "") & ")"
+End Function
+
+Public Sub ChercherIncoherents()
+    ChercherIncoherentsInterne False
+End Sub
+
+Private Sub ChercherIncoherentsInterne(silencieux As Boolean)
+    Dim ws As Worksheet: Set ws = ThisWorkbook.Sheets("Prix incoherents")
+    Dim gro As String: gro = GroupesGromec(ws.Range("B2").Value)
+    Application.StatusBar = "Connexion SAP..."
+    Dim co As Object: Set co = ConnectSAP()
+    If co Is Nothing Then Application.StatusBar = False: Exit Sub
+    Application.ScreenUpdating = False
+    Application.EnableEvents = False
+    On Error GoTo ErrCI
+    If ws.AutoFilterMode Then ws.AutoFilterMode = False
+    Dim lr As Long: lr = ws.Cells(ws.Rows.Count, 1).End(xlUp).Row
+    If lr > ROW_HDR Then ws.Range(ws.Cells(ROW_HDR + 1, 1), ws.Cells(lr, 11)).ClearContents
+
+    Application.StatusBar = "Recherche des prix incoherents..."
+    Dim b As String: b = BaseIncSQL()
+    Dim rs As Object
+    Set rs = RunQuery(co, "SELECT x.""ItemCode"", i.""ItemName"", g.""ItmsGrpNam"", x.""PriceList"", l.""ListName""," & _
+        " x.""BasePLNum"", x.""Factor"", " & b & " AS ""PB"", x.""Price"", ROUND(" & b & " * x.""Factor"", 2) AS ""PC""" & _
+        " FROM ""ITM1"" x JOIN ""OITM"" i ON i.""ItemCode"" = x.""ItemCode"" JOIN ""OITB"" g ON g.""ItmsGrpCod"" = i.""ItmsGrpCod""" & _
+        " LEFT JOIN ""OPLN"" l ON l.""ListNum"" = x.""PriceList""" & _
+        " WHERE" & CondIncSQL(gro) & " ORDER BY x.""ItemCode"", x.""PriceList""")
+    Dim n As Long: n = RC(rs)
+    If n > 0 Then
+        Dim arr() As Variant: ReDim arr(1 To n, 1 To 11)
+        Dim r As Long
+        For r = 1 To n
+            arr(r, 1) = Txt(GF(rs, "ItemCode")): arr(r, 2) = Txt(GF(rs, "ItemName")): arr(r, 3) = Txt(GF(rs, "ItmsGrpNam"))
+            arr(r, 4) = GF(rs, "PriceList"): arr(r, 5) = Txt(GF(rs, "ListName")): arr(r, 6) = GF(rs, "BasePLNum")
+            arr(r, 7) = Num(GF(rs, "Factor")): arr(r, 8) = Num(GF(rs, "PB")): arr(r, 9) = Num(GF(rs, "Price"))
+            arr(r, 10) = Num(GF(rs, "PC")): arr(r, 11) = Round(arr(r, 10) - arr(r, 9), 2)
+            MN rs
+            If r Mod 500 = 0 Then Application.StatusBar = "Lecture " & r & " / " & n: DoEvents
+        Next r
+        ws.Range(ws.Cells(ROW_HDR + 1, 1), ws.Cells(ROW_HDR + n, 11)).Value = arr
+        ws.Range(ws.Cells(ROW_HDR, 1), ws.Cells(ROW_HDR + n, 11)).AutoFilter
+    End If
+    ws.Cells(4, 1).Value = n & " prix incoherents  |  Groupe: " & IIf(gro = "", "tous", Replace(gro, "'", "")) & _
+        "  |  listes " & LISTES_PROTEGEES & " exclues  |  " & Format(Now, "yyyy-mm-dd hh:nn")
+    ws.Cells(4, 1).Font.Bold = True
+    WriteLog "Prix incoherents: " & n & " (groupe " & gro & ")"
+    If Not silencieux Then MsgBox n & " prix incoherents trouves.", vbInformation, "Prix incoherents"
+    GoTo FinCI
+ErrCI:
+    MsgBox "Erreur: " & Err.Description, vbCritical
+FinCI:
+    On Error Resume Next
+    co.Disconnect: Set co = Nothing
+    Application.EnableEvents = True
+    Application.ScreenUpdating = True
+    Application.StatusBar = False
+    ws.Activate
+End Sub
+
+' Corrige TOUS les prix incoherents du filtre (groupe B2) : prix = ROUND(prix base x facteur, 2).
+' Plusieurs passes (les listes liees deviennent coherentes en chaine). Lie a / facteur inchanges.
+Public Sub CorrigerTousIncoherents()
+    Dim ws As Worksheet: Set ws = ThisWorkbook.Sheets("Prix incoherents")
+    Dim gro As String: gro = GroupesGromec(ws.Range("B2").Value)
+    If MsgBox("Corriger TOUS les prix incoherents" & IIf(gro = "", " (tous les groupes)", " du groupe " & Replace(gro, "'", "")) & " ?" & vbCrLf & vbCrLf & _
+              "Prix = prix base x facteur (arrondi 2 decimales). Lie a et facteur inchanges." & vbCrLf & _
+              "Listes " & LISTES_PROTEGEES & " jamais modifiees. Annulable (bouton Annuler)." & vbCrLf & vbCrLf & "CONFIRMER?", _
+              vbYesNo + vbExclamation, "Corriger prix incoherents") <> vbYes Then Exit Sub
+
+    Application.StatusBar = "Connexion SAP..."
+    Dim co As Object: Set co = ConnectSAP()
+    If co Is Nothing Then Application.StatusBar = False: Exit Sub
+    On Error GoTo ErrCT
+
+    Dim fso As Object, fU As Object
+    Set fso = CreateObject("Scripting.FileSystemObject")
+    Set fU = fso.CreateTextFile(UndoPath(), True)
+    fU.WriteLine "# " & Format(Now, "yyyy-mm-dd hh:nn:ss") & " " & mSapUser
+    fU.WriteLine "@" & ws.Name
+
+    Dim cond As String: cond = CondIncSQL(gro)
+    Dim pass As Long, n As Long, total As Long, r As Long, rs As Object
+    For pass = 1 To 10
+        Application.StatusBar = "Correction - passe " & pass & "..."
+        ' Sauvegarde des valeurs actuelles des lignes a corriger
+        Set rs = RunQuery(co, "SELECT x.""ItemCode"", x.""PriceList"", x.""BasePLNum"", x.""Factor"", IFNULL(x.""Ovrwritten"", 'N') AS ""Ovr"", x.""Price""" & _
+            " FROM ""ITM1"" x WHERE" & cond)
+        n = RC(rs)
+        If n = 0 Then Exit For
+        For r = 1 To n
+            fU.WriteLine CStr(GF(rs, "ItemCode")) & vbTab & CLng(Num(GF(rs, "PriceList"))) & vbTab & CLng(Num(GF(rs, "BasePLNum"))) & vbTab & _
+                Trim(Str(Num(GF(rs, "Factor")))) & vbTab & CStr(GF(rs, "Ovr")) & vbTab & Trim(Str(Num(GF(rs, "Price"))))
+            MN rs
+        Next r
+        ' Correction en une requete
+        RunQuery co, "UPDATE ""ITM1"" AS x SET ""Price"" = ROUND(" & BaseIncSQL() & " * x.""Factor"", 2) WHERE" & cond
+        total = total + n
+        WriteLog "CORRIGE INCOHERENTS passe " & pass & ": " & n & " prix (groupe " & gro & ")"
+    Next pass
+    fU.Close
+    MsgBox total & " prix corriges (" & (pass - 1) & " passe(s))." & vbCrLf & vbCrLf & _
+        "Bouton 'Annuler derniere modif' pour revenir en arriere.", vbInformation, "Corriger prix incoherents"
+    GoTo FinCT
+ErrCT:
+    MsgBox "Erreur: " & Err.Description, vbCritical
+FinCT:
+    On Error Resume Next
+    fU.Close
+    co.Disconnect: Set co = Nothing
+    Application.StatusBar = False
+    On Error GoTo 0
+    ChercherIncoherentsInterne True
+End Sub
+
+' ==========================================
 '  COPIER LA STRUCTURE DE PRIX d'un article modele vers le(s) article(s) en B2
 '  Meme % de profit (sur le cout retenu) pour chaque liste :
 '    profit liste L du modele = prix modele / cout retenu modele - 1
@@ -1674,7 +1840,9 @@ Public Sub AnnulerDerniereModif()
     ' Recharger l'onglet d'ou venait la modification
     If feuille = "" Then feuille = "Recherche article"
     Dim ws As Worksheet: Set ws = ThisWorkbook.Sheets(feuille)
-    If feuille = "Ventes a perte" Then
+    If feuille = "Prix incoherents" Then
+        ChercherIncoherentsInterne True
+    ElseIf feuille = "Ventes a perte" Then
         LancerAnalyse ws, False, True
     ElseIf Trim(CStr(ws.Range("B2").Value)) <> "" Then
         LancerAnalyse ws, True, True
@@ -1827,4 +1995,5 @@ Write-Host "    - RechercherArticle      : Meme analyse pour un/des articles"
 Write-Host "    - AppliquerModifsArticle : Ecrit F-G-I-S dans SAP + prix des listes liees"
 Write-Host "    - AppliquerModifsVentesPerte : Ecrit F-G-I-S dans SAP + prix des listes liees"
 Write-Host "    - AnnulerDerniereModif   : Restaure les prix d'avant la derniere modif"
+Write-Host "    - ChercherIncoherents / CorrigerTousIncoherents : onglet Prix incoherents"
 Write-Host "====================================="
