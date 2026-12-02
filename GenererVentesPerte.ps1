@@ -179,7 +179,7 @@ try {
     $bi1.Text = "Chercher prix incoherents"
     $bi1.OnAction = "ChercherIncoherents"
     $bi2 = $wsInc.Buttons().Add($wsInc.Range("F1").Left + 180, 2, 170, 26)
-    $bi2.Text = "Corriger tout dans SAP"
+    $bi2.Text = "Corriger lignes visibles"
     $bi2.OnAction = "CorrigerTousIncoherents"
     $bi3 = $wsInc.Buttons().Add($wsInc.Range("F1").Left + 360, 2, 160, 26)
     $bi3.Text = "Annuler derniere modif"
@@ -1143,58 +1143,77 @@ FinCI:
     ws.Activate
 End Sub
 
-' Corrige TOUS les prix incoherents du filtre (groupe B2) : prix = ROUND(prix base x facteur, 2).
-' Plusieurs passes (les listes liees deviennent coherentes en chaine). Lie a / facteur inchanges.
+' Corrige seulement les lignes PRESENTES et VISIBLES de l'onglet "Prix incoherents" :
+' prix = ROUND(prix base x facteur, 2), Lie a / facteur inchanges, + prix des listes liees. Annulable.
 Public Sub CorrigerTousIncoherents()
     Dim ws As Worksheet: Set ws = ThisWorkbook.Sheets("Prix incoherents")
-    Dim gro As String: gro = GroupesGromec(ws.Range("B2").Value)
-    If MsgBox("Corriger TOUS les prix incoherents" & IIf(gro = "", " (tous les groupes)", " du groupe " & Replace(gro, "'", "")) & " ?" & vbCrLf & vbCrLf & _
+    Dim lastRow As Long: lastRow = ws.Cells(ws.Rows.Count, 1).End(xlUp).Row
+    If lastRow <= ROW_HDR Then MsgBox "Aucune ligne. Faire 'Chercher prix incoherents' d'abord.", vbExclamation: Exit Sub
+    Dim r As Long, nb As Long, arts() As String, listes() As Long, lies() As Long
+    ReDim arts(1 To lastRow): ReDim listes(1 To lastRow): ReDim lies(1 To lastRow)
+    For r = ROW_HDR + 1 To lastRow
+        If Not ws.Rows(r).Hidden And Trim(CStr(ws.Cells(r, 1).Value)) <> "" And IsNumeric(ws.Cells(r, 4).Value) Then
+            nb = nb + 1
+            arts(nb) = CStr(ws.Cells(r, 1).Value): listes(nb) = CLng(ws.Cells(r, 4).Value): lies(nb) = CLng(Num(ws.Cells(r, 6).Value2))
+        End If
+    Next r
+    If nb = 0 Then MsgBox "Aucune ligne visible.", vbExclamation: Exit Sub
+    If MsgBox("Corriger les " & nb & " ligne(s) VISIBLES du tableau ?" & vbCrLf & vbCrLf & _
               "Prix = prix base x facteur (arrondi 2 decimales). Lie a et facteur inchanges." & vbCrLf & _
+              "Les listes liees a ces listes suivent aussi (comme dans SAP)." & vbCrLf & _
               "Listes " & LISTES_PROTEGEES & " jamais modifiees. Annulable (bouton Annuler)." & vbCrLf & vbCrLf & "CONFIRMER?", _
-              vbYesNo + vbExclamation, "Corriger prix incoherents") <> vbYes Then Exit Sub
+              vbYesNo + vbQuestion, "Corriger prix incoherents") <> vbYes Then Exit Sub
 
     Application.StatusBar = "Connexion SAP..."
     Dim co As Object: Set co = ConnectSAP()
     If co Is Nothing Then Application.StatusBar = False: Exit Sub
-    On Error GoTo ErrCT
 
     Dim fso As Object, fU As Object
     Set fso = CreateObject("Scripting.FileSystemObject")
     Set fU = fso.CreateTextFile(UndoPath(), True)
     fU.WriteLine "# " & Format(Now, "yyyy-mm-dd hh:nn:ss") & " " & mSapUser
     fU.WriteLine "@" & ws.Name
+    mSkipManuel = 0
 
-    Dim cond As String: cond = CondIncSQL(gro)
-    Dim pass As Long, n As Long, total As Long, r As Long, rs As Object
-    For pass = 1 To 10
-        Application.StatusBar = "Correction - passe " & pass & "..."
-        ' Sauvegarde des valeurs actuelles des lignes a corriger
-        Set rs = RunQuery(co, "SELECT x.""ItemCode"", x.""PriceList"", x.""BasePLNum"", x.""Factor"", IFNULL(x.""Ovrwritten"", 'N') AS ""Ovr"", x.""Price""" & _
-            " FROM ""ITM1"" x WHERE" & cond)
-        n = RC(rs)
-        If n = 0 Then Exit For
-        For r = 1 To n
-            fU.WriteLine CStr(GF(rs, "ItemCode")) & vbTab & CLng(Num(GF(rs, "PriceList"))) & vbTab & CLng(Num(GF(rs, "BasePLNum"))) & vbTab & _
-                Trim(Str(Num(GF(rs, "Factor")))) & vbTab & CStr(GF(rs, "Ovr")) & vbTab & Trim(Str(Num(GF(rs, "Price"))))
-            MN rs
-        Next r
-        ' Correction en une requete
-        RunQuery co, "UPDATE ""ITM1"" AS x SET ""Price"" = ROUND(" & BaseIncSQL() & " * x.""Factor"", 2) WHERE" & cond
-        total = total + n
-        WriteLog "CORRIGE INCOHERENTS passe " & pass & ": " & n & " prix (groupe " & gro & ")"
-    Next pass
+    Dim k As Long, ok As Long, ko As String, nCasc As Long, nc As Long, a As String
+    For k = 1 To nb
+        Application.StatusBar = "Correction " & k & "/" & nb & " - " & arts(k) & " liste " & listes(k)
+        a = Replace(arts(k), "'", "''")
+        On Error Resume Next
+        If InStr("," & LISTES_PROTEGEES & ",", "," & listes(k) & ",") > 0 Then
+            ko = ko & vbCrLf & arts(k) & " liste " & listes(k) & ": liste protegee, non modifiee"
+        Else
+            SauverAncien co, fU, arts(k), listes(k)
+            If Err.Number <> 0 Then
+                ko = ko & vbCrLf & arts(k) & " liste " & listes(k) & ": sauvegarde impossible, non modifie": Err.Clear
+            Else
+                RunQuery co, "UPDATE ""ITM1"" AS T0 SET ""Price"" = ROUND(" & PrixBaseSQL(lies(k)) & " * T0.""Factor"", 2)" & _
+                    " WHERE T0.""ItemCode"" = '" & a & "' AND T0.""PriceList"" = " & listes(k) & _
+                    " AND T0.""BasePLNum"" = " & lies(k) & " AND IFNULL(T0.""Ovrwritten"", 'N') <> 'Y' AND T0.""Factor"" > 0" & _
+                    " AND IFNULL(" & PrixBaseSQL(lies(k)) & ", 0) > 0"
+                If Err.Number <> 0 Then
+                    ko = ko & vbCrLf & arts(k) & " liste " & listes(k) & ": " & Err.Description: Err.Clear
+                Else
+                    ok = ok + 1
+                    WriteLog "CORRIGE " & arts(k) & " liste " & listes(k) & " = base " & lies(k) & " x facteur"
+                    nc = 0
+                    nc = Cascade(co, fU, arts(k), listes(k))
+                    If Err.Number <> 0 Then ko = ko & vbCrLf & arts(k) & " listes liees a " & listes(k) & ": " & Err.Description: Err.Clear
+                    nCasc = nCasc + nc
+                End If
+            End If
+        End If
+        On Error GoTo 0
+    Next k
     fU.Close
-    MsgBox total & " prix corriges (" & (pass - 1) & " passe(s))." & vbCrLf & vbCrLf & _
-        "Bouton 'Annuler derniere modif' pour revenir en arriere.", vbInformation, "Corriger prix incoherents"
-    GoTo FinCT
-ErrCT:
-    MsgBox "Erreur: " & Err.Description, vbCritical
-FinCT:
     On Error Resume Next
-    fU.Close
     co.Disconnect: Set co = Nothing
-    Application.StatusBar = False
     On Error GoTo 0
+    Application.StatusBar = False
+
+    MsgBox ok & " prix corriges." & vbCrLf & nCasc & " recalcul(s) de listes liees." & _
+        IIf(ko <> "", vbCrLf & vbCrLf & "Erreurs:" & ko, "") & vbCrLf & vbCrLf & _
+        "Bouton 'Annuler derniere modif' pour revenir en arriere.", IIf(ko = "", vbInformation, vbExclamation), "Corriger prix incoherents"
     ChercherIncoherentsInterne True
 End Sub
 
