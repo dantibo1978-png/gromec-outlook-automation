@@ -1445,8 +1445,8 @@
 const FIREBASE_URL = "https://gromec-outlook-vba-default-rtdb.firebaseio.com/";
 
 // Mis a jour manuellement a chaque push de code sur GitHub (pas les donnees)
-const DERNIERE_MAJ_CODE = "2026-12-03 09:13";
-const DERNIERE_MAJ_PR = "PR #238";
+const DERNIERE_MAJ_CODE = "2026-12-03 09:28";
+const DERNIERE_MAJ_PR = "PR #240";
 document.addEventListener('drop', e => e.preventDefault());
 document.addEventListener('DOMContentLoaded', () => {
   const majEl = document.getElementById('derniereMaj');
@@ -3419,27 +3419,38 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
         if (v !== 'Y' && v !== 'N') return 'Y';
         return v;
       }
+      function normFrozen(v) {
+        if (!v) return '';
+        const fl = v.trim().toLowerCase();
+        if (fl === 'inactif' || fl === 'inactive' || fl === 'oui' || fl === 'yes' || fl === 'y' || fl === 'tyes') return 'tYES';
+        if (fl === 'actif' || fl === 'active' || fl === 'non' || fl === 'no' || fl === 'n' || fl === 'tno') return 'tNO';
+        return '';
+      }
+      // Detect 2-column mode: ItemCode + Frozen (Actif/Inactif)
+      const dataLignes = lignes.slice(startIdx);
+      const firstData = dataLignes.length > 0 ? dataLignes[0].split(sep) : [];
+      const modeFrozen = premiersCols.length === 2 && (aEntete
+        ? /frozen|actif|inactif|gelé|statut|status/i.test(premiersCols[1])
+        : normFrozen(firstData.length > 1 ? firstData[1] : '') !== '');
+
       const errNwr = [];
       for (let i = startIdx; i < lignes.length; i++) {
         const c = lignes[i].split(sep);
         const code = (c[0] || '').trim();
         if (!code) continue;
-        const pack = (c[1] || '').trim();
-        const prop26 = normProp(c.length > 2 ? c[2] : '');
-        const prop2  = normProp(c.length > 3 ? c[3] : '');
-        let nwr = c.length > 4 ? (c[4] || '').trim().toUpperCase() : '';
-        if (nwr && nwr !== 'REG' && nwr !== 'PT') { errNwr.push(code + ' → "' + c[4].trim() + '"'); nwr = ''; }
-        const minStock = c.length > 5 ? (c[5] || '').trim() : '';
-        const suppCatNum = c.length > 6 ? (c[6] || '').trim() : '';
-        const prixListe2 = c.length > 7 ? (c[7] || '').trim() : '';
-        let frozen = c.length > 8 ? (c[8] || '').trim() : '';
-        if (frozen) {
-          const fl = frozen.toLowerCase();
-          if (fl === 'inactif' || fl === 'inactive' || fl === 'oui' || fl === 'yes' || fl === 'y') frozen = 'tYES';
-          else if (fl === 'actif' || fl === 'active' || fl === 'non' || fl === 'no' || fl === 'n') frozen = 'tNO';
-          else if (fl === 'tyes') frozen = 'tYES';
-          else if (fl === 'tno') frozen = 'tNO';
-          else frozen = '';
+        let pack = '', prop26 = '', prop2 = '', nwr = '', minStock = '', suppCatNum = '', prixListe2 = '', frozen = '';
+        if (modeFrozen) {
+          frozen = normFrozen(c[1]);
+        } else {
+          pack = (c[1] || '').trim();
+          prop26 = normProp(c.length > 2 ? c[2] : '');
+          prop2  = normProp(c.length > 3 ? c[3] : '');
+          nwr = c.length > 4 ? (c[4] || '').trim().toUpperCase() : '';
+          if (nwr && nwr !== 'REG' && nwr !== 'PT') { errNwr.push(code + ' → "' + c[4].trim() + '"'); nwr = ''; }
+          minStock = c.length > 5 ? (c[5] || '').trim() : '';
+          suppCatNum = c.length > 6 ? (c[6] || '').trim() : '';
+          prixListe2 = c.length > 7 ? (c[7] || '').trim() : '';
+          frozen = normFrozen(c.length > 8 ? c[8] : '');
         }
         dtwLignes.push(code + Tab + pack + Tab + prop26 + Tab + prop2 + Tab + nwr + Tab + minStock + Tab + suppCatNum + Tab + prixListe2 + Tab + frozen);
         nbArticles++;
