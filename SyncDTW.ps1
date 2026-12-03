@@ -581,16 +581,27 @@ function Update-ItemFullbox {
             $infoV = $cols[$colInfoVendeur].Trim()
             $oItem2 = $Company.GetBusinessObject($BO_Items)
             try {
-                if ($oItem2.GetByKey($itemCode)) {
-                    $oItem2.UserFields.Fields.Item('U_ATL_InfoVendeur').Value = $infoV
+                $gbk = $oItem2.GetByKey($itemCode)
+                Write-Host "  InfoVendeur: GetByKey($itemCode) = $gbk"
+                if ($gbk) {
+                    $uf = $oItem2.UserFields
+                    $ufields = $uf.Fields
+                    $ufield = $ufields.Item('U_ATL_InfoVendeur')
+                    Write-Host "  InfoVendeur: ancienne valeur = '$($ufield.Value)'"
+                    $ufield.Value = $infoV
+                    Write-Host "  InfoVendeur: nouvelle valeur = '$infoV'"
                     $ret2 = $oItem2.Update()
+                    Write-Host "  InfoVendeur: Update() retourne $ret2"
                     if ($ret2 -ne 0) {
-                        $erreurs += "Erreur InfoVendeur $itemCode : $($Company.GetLastErrorDescription())"
+                        $errMsg = $Company.GetLastErrorDescription()
+                        Write-Host "  InfoVendeur: ERREUR = $errMsg"
+                        $erreurs += "Erreur InfoVendeur $itemCode : $errMsg"
                     }
                 } else {
                     $erreurs += "InfoVendeur: article $itemCode introuvable"
                 }
             } catch {
+                Write-Host "  InfoVendeur: EXCEPTION = $($_.Exception.Message)"
                 $erreurs += "Erreur InfoVendeur $itemCode : $($_.Exception.Message)"
             }
             $null = [System.Runtime.InteropServices.Marshal]::ReleaseComObject($oItem2)
