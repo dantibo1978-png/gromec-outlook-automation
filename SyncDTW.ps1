@@ -578,15 +578,22 @@ function Update-ItemFullbox {
         }
 
         if ($colInfoVendeur -ge 0 -and $cols.Count -gt $colInfoVendeur -and $cols[$colInfoVendeur].Trim() -ne '') {
-            $infoV = $cols[$colInfoVendeur].Trim().Replace("'","''")
-            $sqlInfoV = "UPDATE ""OITM"" SET ""U_ATL_InfoVendeur"" = '$infoV' WHERE ""ItemCode"" = '$($itemCode.Replace("'","''"))'"
-            $rsIV = $Company.GetBusinessObject(2)
+            $infoV = $cols[$colInfoVendeur].Trim()
+            $oItem2 = $Company.GetBusinessObject($BO_Items)
             try {
-                [System.__ComObject].InvokeMember("DoQuery", [System.Reflection.BindingFlags]::InvokeMethod, $null, $rsIV, @($sqlInfoV))
+                if ($oItem2.GetByKey($itemCode)) {
+                    $oItem2.UserFields.Fields.Item('U_ATL_InfoVendeur').Value = $infoV
+                    $ret2 = $oItem2.Update()
+                    if ($ret2 -ne 0) {
+                        $erreurs += "Erreur InfoVendeur $itemCode : $($Company.GetLastErrorDescription())"
+                    }
+                } else {
+                    $erreurs += "InfoVendeur: article $itemCode introuvable"
+                }
             } catch {
                 $erreurs += "Erreur InfoVendeur $itemCode : $($_.Exception.Message)"
             }
-            $null = [System.Runtime.InteropServices.Marshal]::ReleaseComObject($rsIV)
+            $null = [System.Runtime.InteropServices.Marshal]::ReleaseComObject($oItem2)
         }
     }
     if ($erreurs.Count -gt 0) { throw "Erreur(s) Fullbox : $($erreurs -join ' | ')" }
