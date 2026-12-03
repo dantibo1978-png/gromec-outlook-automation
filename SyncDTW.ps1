@@ -558,6 +558,9 @@ function Update-ItemFullbox {
                 if ($oItem.GetByKey($itemCode)) {
                     $frzEnum = if ($frz -eq 'tYES') { 1 } else { 0 }
                     $oItem.Frozen = $frzEnum
+                    $oItem.FrozenFrom = [DateTime]::MinValue
+                    $oItem.FrozenTo = [DateTime]::MinValue
+                    $oItem.FrozenRemarks = ''
                     $ret = $oItem.Update()
                     if ($ret -ne 0) {
                         $erreurs += "Erreur Frozen $itemCode : $($Company.GetLastErrorDescription())"
