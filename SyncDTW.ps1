@@ -581,6 +581,7 @@ function Update-ItemFullbox {
 
         if ($colInfoVendeur -ge 0 -and $cols.Count -gt $colInfoVendeur -and $cols[$colInfoVendeur].Trim() -ne '') {
             $infoV = $cols[$colInfoVendeur].Trim()
+            if ($infoV.Length -gt 100) { $infoV = $infoV.Substring(0, 100) }
             $oItem2 = $Company.GetBusinessObject($BO_Items)
             try {
                 $gbk = $oItem2.GetByKey($itemCode)
