@@ -486,6 +486,8 @@ function Update-ItemFullbox {
         if ($h -eq 'Frozen') { $colFrozen = $c }
         if ($h -eq 'InfoVendeur') { $colInfoVendeur = $c }
     }
+    Write-Host "  Fullbox headers ($($headers.Count)): $($headers -join ' | ')"
+    Write-Host "  Fullbox colonnes: ItemCode=$colItemCode PurPack=$colPurPack Frozen=$colFrozen InfoVendeur=$colInfoVendeur"
     if ($colItemCode -lt 0) { throw "Colonne ItemCode introuvable dans contenu fullbox" }
 
     $erreurs = @()
