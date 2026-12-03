@@ -556,11 +556,13 @@ function Update-ItemFullbox {
             $oItem = $Company.GetBusinessObject($BO_Items)
             try {
                 if ($oItem.GetByKey($itemCode)) {
-                    $frzEnum = if ($frz -eq 'tYES') { 1 } else { 0 }
-                    $oItem.Frozen = $frzEnum
-                    $oItem.FrozenFrom = [DateTime]::MinValue
-                    $oItem.FrozenTo = [DateTime]::MinValue
-                    $oItem.FrozenRemarks = ''
+                    if ($frz -eq 'tYES') {
+                        $oItem.Frozen = 1
+                        $oItem.Valid = 0
+                    } else {
+                        $oItem.Frozen = 0
+                        $oItem.Valid = 1
+                    }
                     $ret = $oItem.Update()
                     if ($ret -ne 0) {
                         $erreurs += "Erreur Frozen $itemCode : $($Company.GetLastErrorDescription())"
