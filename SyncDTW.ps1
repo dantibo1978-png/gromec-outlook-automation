@@ -516,11 +516,6 @@ function Update-ItemFullbox {
             $scn = $cols[$colSuppCatNum].Trim() -replace "'","''"
             $sets += """SuppCatNum"" = '$scn'"
         }
-        if ($colFrozen -ge 0 -and $cols.Count -gt $colFrozen -and $cols[$colFrozen].Trim() -ne '') {
-            $frz = $cols[$colFrozen].Trim()
-            $frzVal = if ($frz -eq 'tYES') { "'Y'" } else { "'N'" }
-            $sets += """frozenFor"" = $frzVal"
-        }
         if ($sets.Count -gt 0) {
             $sql = "UPDATE ""OITM"" SET $($sets -join ', ') WHERE ""ItemCode"" = '$escapedCode'"
             $rs = $Company.GetBusinessObject($BO_Recordset)
@@ -554,6 +549,26 @@ function Update-ItemFullbox {
                 $erreurs += "Erreur PrixListe2 $itemCode : $($_.Exception.Message)"
             }
             $null = [System.Runtime.InteropServices.Marshal]::ReleaseComObject($rsP)
+        }
+
+        if ($colFrozen -ge 0 -and $cols.Count -gt $colFrozen -and $cols[$colFrozen].Trim() -ne '') {
+            $frz = $cols[$colFrozen].Trim()
+            $oItem = $Company.GetBusinessObject($BO_Items)
+            try {
+                if ($oItem.GetByKey($itemCode)) {
+                    $frzEnum = if ($frz -eq 'tYES') { 1 } else { 0 }
+                    $oItem.Frozen = $frzEnum
+                    $ret = $oItem.Update()
+                    if ($ret -ne 0) {
+                        $erreurs += "Erreur Frozen $itemCode : $($Company.GetLastErrorDescription())"
+                    }
+                } else {
+                    $erreurs += "Frozen: article $itemCode introuvable"
+                }
+            } catch {
+                $erreurs += "Erreur Frozen $itemCode : $($_.Exception.Message)"
+            }
+            $null = [System.Runtime.InteropServices.Marshal]::ReleaseComObject($oItem)
         }
     }
     if ($erreurs.Count -gt 0) { throw "Erreur(s) Fullbox : $($erreurs -join ' | ')" }
