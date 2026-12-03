@@ -36,12 +36,14 @@
           <ItemCode />
           <PurchaseQtyPerPackUnit />
           <Properties26 />
+          <Frozen />
         </SourceFields>
         <TargetFields>
           <RecordKey>RecordKey</RecordKey>
           <ItemCode>ItemCode</ItemCode>
           <PurchaseQtyPerPackUnit>PurchaseQtyPerPackUnit</PurchaseQtyPerPackUnit>
           <Properties26>Properties26</Properties26>
+          <Frozen>Frozen</Frozen>
         </TargetFields>
       </Items>
     </Fields>
