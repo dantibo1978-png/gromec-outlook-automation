@@ -472,7 +472,7 @@ function Update-ItemFullbox {
     $lignes = $Contenu -split "`r?`n" | Where-Object { $_ -ne '' }
     if ($lignes.Count -lt 3) { throw "Contenu fullbox vide ou invalide" }
     $headers = $lignes[0] -split "`t"
-    $colItemCode = -1; $colPurPack = -1; $colQryGroup = -1; $colQryGroup2 = -1; $colNwrType = -1; $colMinStock = -1; $colSuppCatNum = -1; $colPrixListe2 = -1
+    $colItemCode = -1; $colPurPack = -1; $colQryGroup = -1; $colQryGroup2 = -1; $colNwrType = -1; $colMinStock = -1; $colSuppCatNum = -1; $colPrixListe2 = -1; $colFrozen = -1
     for ($c = 0; $c -lt $headers.Count; $c++) {
         $h = $headers[$c].Trim()
         if ($h -eq 'ItemCode') { $colItemCode = $c }
@@ -483,6 +483,7 @@ function Update-ItemFullbox {
         if ($h -like '*MinStock*') { $colMinStock = $c }
         if ($h -like '*SuppCatNum*') { $colSuppCatNum = $c }
         if ($h -like '*PrixListe2*' -or $h -like '*PriceList2*') { $colPrixListe2 = $c }
+        if ($h -eq 'Frozen') { $colFrozen = $c }
     }
     if ($colItemCode -lt 0) { throw "Colonne ItemCode introuvable dans contenu fullbox" }
 
@@ -514,6 +515,11 @@ function Update-ItemFullbox {
         if ($colSuppCatNum -ge 0 -and $cols.Count -gt $colSuppCatNum -and $cols[$colSuppCatNum].Trim() -ne '') {
             $scn = $cols[$colSuppCatNum].Trim() -replace "'","''"
             $sets += """SuppCatNum"" = '$scn'"
+        }
+        if ($colFrozen -ge 0 -and $cols.Count -gt $colFrozen -and $cols[$colFrozen].Trim() -ne '') {
+            $frz = $cols[$colFrozen].Trim()
+            $frzVal = if ($frz -eq 'tYES') { "'Y'" } else { "'N'" }
+            $sets += """frozenFor"" = $frzVal"
         }
         if ($sets.Count -gt 0) {
             $sql = "UPDATE ""OITM"" SET $($sets -join ', ') WHERE ""ItemCode"" = '$escapedCode'"
