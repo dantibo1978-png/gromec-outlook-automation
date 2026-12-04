@@ -958,6 +958,11 @@ RAPPORT D'ECARTS / ORDER DISCREPANCY: si le document contient DEUX colonnes de p
 (ex: "Masco Unit Price" ET "Customer Sent PO Unit Price"), utilise le prix du FOURNISSEUR
 (Masco Unit Price, Supplier Price) comme prix unitaire, pas le "Customer Sent PO Unit Price".
 
+IPEX / IPEX Inc.: le document a les colonnes Prix, Par, Multiplicateur, Prix unitaire, Prix cumulatif.
+netUnit = la colonne "Prix unitaire" (le prix net par unite).
+NE PAS utiliser la colonne "Multiplicateur" (c'est le facteur de rabais sur le prix de liste, PAS un prix).
+NE PAS multiplier Prix par Multiplicateur. La colonne "Prix unitaire" contient deja le bon prix net.
+
 Reponds STRICTEMENT dans ce format, rien d'autre:
 FOURNISSEUR|NomFournisseur|NumConfirmationFournisseur|CAD_ou_USD|NumeroBCGromec
 ARTICLE|1|CODE|5|10.5800|description complete de la ligne
