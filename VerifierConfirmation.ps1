@@ -1773,7 +1773,9 @@ function Set-CategorieConfirmation {
     $catsActuelles = $catsActuelles -replace [regex]::Escape($catOK), "" -replace [regex]::Escape($catEcart), "" -replace [regex]::Escape($catNonTrouve), ""
     $catsActuelles = ($catsActuelles -split "," | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne "" }) -join ", "
 
-    if ($Statut -eq "NON_TROUVE") {
+    if ($Script:EstActionRequise) {
+        $nouvelleCategorie = "Action requise"
+    } elseif ($Statut -eq "NON_TROUVE") {
         $nouvelleCategorie = $catNonTrouve
     } elseif ($EstOK) {
         $nouvelleCategorie = $catOK
@@ -3359,6 +3361,7 @@ function Invoke-TraiterNouveauCourriel {
     # Claude Sonnet analyse le courriel avec PJ incluses
     $analyse = Invoke-ClassifierCourriel $MailItem
     $Script:PoReviseRequis = $analyse.PoReviseRequis
+    $Script:EstActionRequise = $false
 
     $pctAffiche = [math]::Round($analyse.Confiance * 100)
 
@@ -3398,8 +3401,12 @@ function Invoke-TraiterNouveauCourriel {
 
         if ($analyse.EstConfirmation -and $Script:PoReviseRequis) {
             # Sonnet dit TRAITER + ACTION_REQUISE : le fournisseur demande une action
-            # On marque l'email [ACT] -- NE PAS traiter comme confirmation normale
-            # car le fournisseur conteste les prix/quantites du PO
+            # On traite quand meme mais avec marqueur orange
+            $estConfirmation = $true
+            $Script:EstActionRequise = $true
+            $verifierCorps   = $analyse.VerifierCorps
+            Set-ReponseFournisseur $adresseExp $true
+            if ($analyse.VerifierCorps) { Set-ReponseCorps $adresseExp $true } else { Set-ReponseCorps $adresseExp $false }
             Set-PrefixeSujet $MailItem "[ACT $pctAffiche%]"
             try {
                 $catACT = "Action requise"
@@ -3410,10 +3417,7 @@ function Invoke-TraiterNouveauCourriel {
                 $MailItem.Categories = $catACT
                 $MailItem.Save()
             } catch {}
-            Write-Log "INFO  ACTION_REQUISE ($pctAffiche%) : $($MailItem.Subject)"
-            Save-SiContientBC $MailItem
-            if (-not $ForcerTraitement) { Set-ConversationTraitee $convID }
-            return
+            Write-Log "INFO  ACTION_REQUISE ($pctAffiche%) : traitement comme confirmation avec marqueur orange"
 
         } elseif ($analyse.EstConfirmation) {
             # Sonnet dit TRAITER
