@@ -1775,7 +1775,8 @@ function Set-CategorieConfirmation {
 
     $catsActuelles = $MailItem.Categories
     if ([string]::IsNullOrEmpty($catsActuelles)) { $catsActuelles = "" }
-    $catsActuelles = $catsActuelles -replace [regex]::Escape($catOK), "" -replace [regex]::Escape($catEcart), "" -replace [regex]::Escape($catNonTrouve), ""
+    $catActionRequise = "Action requise"
+    $catsActuelles = $catsActuelles -replace [regex]::Escape($catOK), "" -replace [regex]::Escape($catEcart), "" -replace [regex]::Escape($catNonTrouve), "" -replace [regex]::Escape($catActionRequise), ""
     $catsActuelles = ($catsActuelles -split "," | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne "" }) -join ", "
 
     if ($Script:EstActionRequise) {
@@ -3419,8 +3420,6 @@ function Invoke-TraiterNouveauCourriel {
                 $existe = $false
                 foreach ($cat in $ns.Categories) { if ($cat.Name -eq $catACT) { $existe = $true; break } }
                 if (-not $existe) { $ns.Categories.Add($catACT, 3) }  # 3 = olCategoryColorOrange
-                $MailItem.Categories = $catACT
-                $MailItem.Save()
             } catch {}
             Write-Log "INFO  ACTION_REQUISE ($pctAffiche%) : traitement comme confirmation avec marqueur orange"
 
