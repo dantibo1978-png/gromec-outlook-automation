@@ -84,6 +84,25 @@ $wsFact.Columns("J:J").ColumnWidth = 12
 # Separator column F
 $wsFact.Columns("F:F").ColumnWidth = 3
 
+# Boutons Facteurs
+$btn = $wsFact.Buttons.Add(400, 5, 180, 25)
+$btn.Caption = "Charger Groupes et Listes"
+$btn.OnAction = "ChargerGroupesEtListes"
+$btn.Font.Size = 10
+$btn.Font.Bold = $true
+
+$btn2 = $wsFact.Buttons.Add(400, 35, 180, 25)
+$btn2.Caption = "Appliquer Facteurs"
+$btn2.OnAction = "AppliquerFacteurs"
+$btn2.Font.Size = 10
+$btn2.Font.Bold = $true
+
+$btn3 = $wsFact.Buttons.Add(600, 5, 140, 25)
+$btn3.Caption = "Tout Effacer"
+$btn3.OnAction = "ToutEffacer"
+$btn3.Font.Size = 10
+$btn3.Font.Bold = $true
+
 # ===== ONGLET PRIX NET =====
 $wsPrixNet.Cells(1,1).Value2 = "PRIX NET - LISTES CLIENTS DEDIEES"
 $wsPrixNet.Cells(1,1).Font.Bold = $true
@@ -125,6 +144,13 @@ $wsPrixNet.Columns("E:E").ColumnWidth = 6
 $wsPrixNet.Columns("F:F").ColumnWidth = 30
 $wsPrixNet.Columns("G:G").ColumnWidth = 8
 $wsPrixNet.Columns("H:H").ColumnWidth = 12
+
+# Bouton Prix Net
+$btnPN = $wsPrixNet.Buttons.Add(400, 5, 180, 25)
+$btnPN.Caption = "Appliquer Prix Net"
+$btnPN.OnAction = "AppliquerPrixNet"
+$btnPN.Font.Size = 10
+$btnPN.Font.Bold = $true
 
 # ===== ONGLET IMPORT FINITION =====
 $wsFini.Cells(1,1).Value2 = "IMPORT FINITION - Prix net + Facteurs par liste"
@@ -200,6 +226,13 @@ $wsFini.Columns("O:O").ColumnWidth = 30
 $wsFini.Columns("P:P").ColumnWidth = 8
 $wsFini.Columns("Q:Q").ColumnWidth = 12
 
+# Bouton Import Finition
+$btnFI = $wsFini.Buttons.Add(400, 5, 180, 25)
+$btnFI.Caption = "Appliquer Import Finition"
+$btnFI.OnAction = "AppliquerImportFinition"
+$btnFI.Font.Size = 10
+$btnFI.Font.Bold = $true
+
 # ===== ONGLET PRIX SPECIAUX =====
 $wsSP.Cells(1,1).Value2 = "PRIX SPECIAUX PAR PARTENAIRE"
 $wsSP.Cells(1,1).Font.Bold = $true
@@ -256,6 +289,13 @@ $wsSP.Columns("J:J").ColumnWidth = 30
 $wsSP.Columns("K:K").ColumnWidth = 8
 $wsSP.Columns("L:L").ColumnWidth = 12
 
+# Bouton Prix Speciaux
+$btnSP = $wsSP.Buttons.Add(400, 5, 180, 25)
+$btnSP.Caption = "Appliquer Prix Speciaux"
+$btnSP.OnAction = "AppliquerPrixSpeciaux"
+$btnSP.Font.Size = 10
+$btnSP.Font.Bold = $true
+
 # ===== ONGLET REMISE QTE =====
 $wsRQ.Cells(1,1).Value2 = "REMISE PAR QUANTITE ET PERIODE"
 $wsRQ.Cells(1,1).Font.Bold = $true
@@ -296,6 +336,13 @@ $wsRQ.Range("E6:E505").NumberFormat = "@"
 for ($r = 7; $r -le 505; $r += 2) {
     $wsRQ.Range("A${r}:F${r}").Interior.Color = 0xF0FFF0
 }
+
+# Bouton Remise Qte
+$btnRQ = $wsRQ.Buttons.Add(400, 5, 180, 25)
+$btnRQ.Caption = "Appliquer Remise Qte"
+$btnRQ.OnAction = "AppliquerRemiseQte"
+$btnRQ.Font.Size = 10
+$btnRQ.Font.Bold = $true
 
 # ===== ONGLET GROUPES =====
 $hdrG = @("Code Famille","Nom du groupe","Code SAP","Nb articles")
