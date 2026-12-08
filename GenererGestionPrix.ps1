@@ -263,8 +263,8 @@ for ($r = 6; $r -le 205; $r++) {
         $wsSP.Cells($r, $col).Interior.Color = 0xE0FFFF
     }
     $wsSP.Cells($r, 3).NumberFormat = "0.00"
-    $wsSP.Cells($r, 5).NumberFormat = "yyyy-mm-dd"
-    $wsSP.Cells($r, 6).NumberFormat = "yyyy-mm-dd"
+    $wsSP.Cells($r, 5).NumberFormat = "@"
+    $wsSP.Cells($r, 6).NumberFormat = "@"
     if (($r - 6) % 2 -eq 1) {
         for ($cc = 1; $cc -le 7; $cc++) {
             $wsSP.Cells($r, $cc).Interior.Color = 0xFFF8F0
@@ -291,7 +291,7 @@ $wsRQ.Cells(1,1).Value2 = "REMISE PAR QUANTITE ET PERIODE"
 $wsRQ.Cells(1,1).Font.Bold = $true
 $wsRQ.Cells(1,1).Font.Size = 14
 
-$wsRQ.Cells(3,1).Value2 = "Inscrivez code article, prix, dates et liste de prix. Import dans OSPP + SPP1 (CardCode = *Liste)."
+$wsRQ.Cells(3,1).Value2 = "Inscrivez code article, prix, dates (format 20261208) et liste de prix. Import dans OSPP + SPP1 (CardCode = *Liste)."
 $wsRQ.Cells(3,1).Font.Color = 0x808080
 $wsRQ.Cells(3,1).Font.Italic = $true
 
@@ -324,8 +324,8 @@ for ($r = 6; $r -le 205; $r++) {
         $wsRQ.Cells($r, $col).Interior.Color = 0xE0FFE0
     }
     $wsRQ.Cells($r, 2).NumberFormat = "0.0000"
-    $wsRQ.Cells($r, 4).NumberFormat = "yyyy-mm-dd"
-    $wsRQ.Cells($r, 5).NumberFormat = "yyyy-mm-dd"
+    $wsRQ.Cells($r, 4).NumberFormat = "@"
+    $wsRQ.Cells($r, 5).NumberFormat = "@"
     if (($r - 6) % 2 -eq 1) {
         for ($cc = 1; $cc -le 6; $cc++) {
             $wsRQ.Cells($r, $cc).Interior.Color = 0xF0FFF0
