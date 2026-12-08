@@ -84,24 +84,19 @@ $wsFact.Columns("J:J").ColumnWidth = 12
 # Separator column F
 $wsFact.Columns("F:F").ColumnWidth = 3
 
-# Boutons Facteurs
-$btn = $wsFact.Buttons.Add(400, 5, 180, 25)
-$btn.Caption = "Charger Groupes et Listes"
+# Boutons Facteurs (AddFormControl compatible Win build 17763)
+$xlButtonControl = 0
+$btn = $wsFact.Shapes.AddFormControl($xlButtonControl, 400, 5, 180, 25)
+$btn.TextFrame.Characters().Text = "Charger Groupes et Listes"
 $btn.OnAction = "ChargerGroupesEtListes"
-$btn.Font.Size = 10
-$btn.Font.Bold = $true
 
-$btn2 = $wsFact.Buttons.Add(400, 35, 180, 25)
-$btn2.Caption = "Appliquer Facteurs"
+$btn2 = $wsFact.Shapes.AddFormControl($xlButtonControl, 400, 35, 180, 25)
+$btn2.TextFrame.Characters().Text = "Appliquer Facteurs"
 $btn2.OnAction = "AppliquerFacteurs"
-$btn2.Font.Size = 10
-$btn2.Font.Bold = $true
 
-$btn3 = $wsFact.Buttons.Add(600, 5, 140, 25)
-$btn3.Caption = "Tout Effacer"
+$btn3 = $wsFact.Shapes.AddFormControl($xlButtonControl, 600, 5, 140, 25)
+$btn3.TextFrame.Characters().Text = "Tout Effacer"
 $btn3.OnAction = "ToutEffacer"
-$btn3.Font.Size = 10
-$btn3.Font.Bold = $true
 
 # ===== ONGLET PRIX NET =====
 $wsPrixNet.Cells(1,1).Value2 = "PRIX NET - LISTES CLIENTS DEDIEES"
@@ -146,11 +141,9 @@ $wsPrixNet.Columns("G:G").ColumnWidth = 8
 $wsPrixNet.Columns("H:H").ColumnWidth = 12
 
 # Bouton Prix Net
-$btnPN = $wsPrixNet.Buttons.Add(400, 5, 180, 25)
-$btnPN.Caption = "Appliquer Prix Net"
+$btnPN = $wsPrixNet.Shapes.AddFormControl($xlButtonControl, 400, 5, 180, 25)
+$btnPN.TextFrame.Characters().Text = "Appliquer Prix Net"
 $btnPN.OnAction = "AppliquerPrixNet"
-$btnPN.Font.Size = 10
-$btnPN.Font.Bold = $true
 
 # ===== ONGLET IMPORT FINITION =====
 $wsFini.Cells(1,1).Value2 = "IMPORT FINITION - Prix net + Facteurs par liste"
@@ -227,11 +220,9 @@ $wsFini.Columns("P:P").ColumnWidth = 8
 $wsFini.Columns("Q:Q").ColumnWidth = 12
 
 # Bouton Import Finition
-$btnFI = $wsFini.Buttons.Add(400, 5, 180, 25)
-$btnFI.Caption = "Appliquer Import Finition"
+$btnFI = $wsFini.Shapes.AddFormControl($xlButtonControl, 400, 5, 180, 25)
+$btnFI.TextFrame.Characters().Text = "Appliquer Import Finition"
 $btnFI.OnAction = "AppliquerImportFinition"
-$btnFI.Font.Size = 10
-$btnFI.Font.Bold = $true
 
 # ===== ONGLET PRIX SPECIAUX =====
 $wsSP.Cells(1,1).Value2 = "PRIX SPECIAUX PAR PARTENAIRE"
@@ -290,11 +281,9 @@ $wsSP.Columns("K:K").ColumnWidth = 8
 $wsSP.Columns("L:L").ColumnWidth = 12
 
 # Bouton Prix Speciaux
-$btnSP = $wsSP.Buttons.Add(400, 5, 180, 25)
-$btnSP.Caption = "Appliquer Prix Speciaux"
+$btnSP = $wsSP.Shapes.AddFormControl($xlButtonControl, 400, 5, 180, 25)
+$btnSP.TextFrame.Characters().Text = "Appliquer Prix Speciaux"
 $btnSP.OnAction = "AppliquerPrixSpeciaux"
-$btnSP.Font.Size = 10
-$btnSP.Font.Bold = $true
 
 # ===== ONGLET REMISE QTE =====
 $wsRQ.Cells(1,1).Value2 = "REMISE PAR QUANTITE ET PERIODE"
@@ -338,11 +327,9 @@ for ($r = 7; $r -le 505; $r += 2) {
 }
 
 # Bouton Remise Qte
-$btnRQ = $wsRQ.Buttons.Add(400, 5, 180, 25)
-$btnRQ.Caption = "Appliquer Remise Qte"
+$btnRQ = $wsRQ.Shapes.AddFormControl($xlButtonControl, 400, 5, 180, 25)
+$btnRQ.TextFrame.Characters().Text = "Appliquer Remise Qte"
 $btnRQ.OnAction = "AppliquerRemiseQte"
-$btnRQ.Font.Size = 10
-$btnRQ.Font.Bold = $true
 
 # ===== ONGLET GROUPES =====
 $hdrG = @("Code Famille","Nom du groupe","Code SAP","Nb articles")
