@@ -694,7 +694,7 @@ Public Sub AppliquerPrixNet()
             Exit For
         End If
     Next g
-    msg = msg & vbCrLf & "BasePLNum=-1, Factor=1, Price=net" & vbCrLf & _
+    msg = msg & vbCrLf & "Price=net (sans toucher BasePLNum/Factor)" & vbCrLf & _
           "CONFIRMER l'application?"
 
     If MsgBox(msg, vbYesNo + vbQuestion, "Confirmer Prix Net") <> vbYes Then
@@ -706,7 +706,7 @@ Public Sub AppliquerPrixNet()
     For g = 1 To nbOps
         Application.StatusBar = "Prix net " & g & "/" & nbOps & " - " & codes(g) & " Liste " & listes(g) & "..."
         Dim sql As String
-        sql = "UPDATE ""ITM1"" SET ""BasePLNum"" = -1, ""Factor"" = 1, ""Price"" = " & Replace(prix(g), ",", ".") & _
+        sql = "UPDATE ""ITM1"" SET ""Price"" = " & Replace(prix(g), ",", ".") & _
               " WHERE ""PriceList"" = " & listes(g) & _
               " AND ""ItemCode"" = '" & Replace(codes(g), "'", "''") & "'"
         Dim rsUpd As Object
@@ -816,7 +816,7 @@ Public Sub AppliquerImportFinition()
             If cellVal <> "" Then
                 Dim valStr As String: valStr = Replace(CStr(cellVal), ",", ".")
                 If baseNum(c) = 0 Then
-                    sql = "UPDATE ""ITM1"" SET ""BasePLNum"" = -1, ""Factor"" = 1, ""Price"" = " & valStr & _
+                    sql = "UPDATE ""ITM1"" SET ""Price"" = " & valStr & _
                           " WHERE ""PriceList"" = " & lstNum(c) & " AND ""ItemCode"" = '" & itemCode & "'"
                     WriteLog "FINITION PRIX: " & itemCode & " -> L" & lstNum(c) & " prix=" & valStr
                     Dim rsU As Object: Set rsU = co.GetBusinessObject(300)
