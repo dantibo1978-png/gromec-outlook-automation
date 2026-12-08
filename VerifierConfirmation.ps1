@@ -2871,6 +2871,7 @@ IGNORER si le courriel correspond a une de ces categories :
 - Courriel interne Gromec
 - Certificats (MTR), documents qualite, bons de livraison sans prix
 - Bons d'emballage (packing slips), bordereaux d'expedition, documents de transport
+- Notes d'expedition courtes listant des codes articles avec poids/boites SANS prix (ex: "10723778-9009742-1boite 5lbs") -- ce sont des avis de livraison, pas des confirmations
 - Transfert (FW/TR) ou reponse simple (Re:) a un PO Gromec SANS contenu de confirmation (pas de prix, pas de tableau, juste le PO original transfere ou un "bien recu" / "noted" / "we will review")
 - Simple accuse de reception ou reponse courte du fournisseur : "merci", "merci bien recu", "thank you", "noted", "ok", "we acknowledge receipt", "we got your PO", "bon de commande revise", "will do" -- meme si la CHAINE de courriels en-dessous contient le PO original avec des prix. SEUL le message le plus recent (en haut) compte : s'il ne contient PAS de nouveaux prix/quantites/tableau du fournisseur, c'est IGNORER avec CONFIANCE >= 0.90. Un message de moins de 30 mots sans chiffres est presque toujours un accuse de reception
 - Le courriel mentionne un numero de commande 9XXXXXX mais ne contient AUCUN prix, quantite ou tableau -- la simple presence d'un numero de commande ne suffit PAS a classifier comme confirmation
