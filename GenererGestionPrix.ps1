@@ -291,11 +291,11 @@ $wsRQ.Cells(1,1).Value2 = "REMISE PAR QUANTITE ET PERIODE"
 $wsRQ.Cells(1,1).Font.Bold = $true
 $wsRQ.Cells(1,1).Font.Size = 14
 
-$wsRQ.Cells(3,1).Value2 = "Inscrivez le code client, article, quantite minimum, prix, dates et liste. Import dans OSPP + SPP2."
+$wsRQ.Cells(3,1).Value2 = "Inscrivez code article, prix, dates et liste de prix. Import dans OSPP + SPP1 (CardCode = *Liste)."
 $wsRQ.Cells(3,1).Font.Color = 0x808080
 $wsRQ.Cells(3,1).Font.Italic = $true
 
-$hdrRQ = @("Code Client","Code Article","Qte Min","Prix","Devise","Date debut","Date fin","Liste")
+$hdrRQ = @("Code Article","Prix","Devise","Date debut","Date fin","Liste")
 for ($i = 0; $i -lt $hdrRQ.Count; $i++) {
     $c = $wsRQ.Cells(5, $i+1)
     $c.Value2 = $hdrRQ[$i]
@@ -303,34 +303,31 @@ for ($i = 0; $i -lt $hdrRQ.Count; $i++) {
     $c.Interior.Color = 0x006633
     $c.Font.Color = 0xFFFFFF
 }
-$wsRQ.Columns("A:A").ColumnWidth = 16
-$wsRQ.Columns("B:B").ColumnWidth = 18
+$wsRQ.Columns("A:A").ColumnWidth = 18
+$wsRQ.Columns("B:B").ColumnWidth = 14
 $wsRQ.Columns("C:C").ColumnWidth = 10
-$wsRQ.Columns("D:D").ColumnWidth = 14
-$wsRQ.Columns("E:E").ColumnWidth = 10
-$wsRQ.Columns("F:F").ColumnWidth = 20
-$wsRQ.Columns("G:G").ColumnWidth = 20
-$wsRQ.Columns("H:H").ColumnWidth = 10
+$wsRQ.Columns("D:D").ColumnWidth = 20
+$wsRQ.Columns("E:E").ColumnWidth = 20
+$wsRQ.Columns("F:F").ColumnWidth = 10
 
-$wsRQ.Cells(4,5).Value2 = "$ par defaut"
-$wsRQ.Cells(4,5).Font.Color = 0x808080
-$wsRQ.Cells(4,5).Font.Italic = $true
-$wsRQ.Cells(4,5).Font.Size = 9
-$wsRQ.Cells(4,8).Value2 = "4 par defaut"
-$wsRQ.Cells(4,8).Font.Color = 0x808080
-$wsRQ.Cells(4,8).Font.Italic = $true
-$wsRQ.Cells(4,8).Font.Size = 9
+$wsRQ.Cells(4,3).Value2 = "$ par defaut"
+$wsRQ.Cells(4,3).Font.Color = 0x808080
+$wsRQ.Cells(4,3).Font.Italic = $true
+$wsRQ.Cells(4,3).Font.Size = 9
+$wsRQ.Cells(4,6).Value2 = "4 par defaut"
+$wsRQ.Cells(4,6).Font.Color = 0x808080
+$wsRQ.Cells(4,6).Font.Italic = $true
+$wsRQ.Cells(4,6).Font.Size = 9
 
 for ($r = 6; $r -le 205; $r++) {
-    for ($col = 1; $col -le 8; $col++) {
+    for ($col = 1; $col -le 6; $col++) {
         $wsRQ.Cells($r, $col).Interior.Color = 0xE0FFE0
     }
-    $wsRQ.Cells($r, 3).NumberFormat = "0"
-    $wsRQ.Cells($r, 4).NumberFormat = "0.0000"
-    $wsRQ.Cells($r, 6).NumberFormat = "yyyy-mm-dd"
-    $wsRQ.Cells($r, 7).NumberFormat = "yyyy-mm-dd"
+    $wsRQ.Cells($r, 2).NumberFormat = "0.0000"
+    $wsRQ.Cells($r, 4).NumberFormat = "yyyy-mm-dd"
+    $wsRQ.Cells($r, 5).NumberFormat = "yyyy-mm-dd"
     if (($r - 6) % 2 -eq 1) {
-        for ($cc = 1; $cc -le 8; $cc++) {
+        for ($cc = 1; $cc -le 6; $cc++) {
             $wsRQ.Cells($r, $cc).Interior.Color = 0xF0FFF0
         }
     }
@@ -1061,37 +1058,31 @@ End Sub
 Public Sub AppliquerRemiseQte()
     Dim wsRQ As Worksheet: Set wsRQ = ThisWorkbook.Sheets("Remise Qte")
 
-    Dim cardCodes() As String, itemCodes() As String, qteMins() As String
+    Dim itemCodes() As String
     Dim prix() As String, devises() As String, dateDe() As String
     Dim dateA() As String, listes() As String
     Dim nbOps As Long: nbOps = 0
     Dim r As Long
 
     For r = 6 To 205
-        Dim cc As Variant: cc = wsRQ.Cells(r, 1).Value
-        Dim ic As Variant: ic = wsRQ.Cells(r, 2).Value
-        Dim qm As Variant: qm = wsRQ.Cells(r, 3).Value
-        Dim pr As Variant: pr = wsRQ.Cells(r, 4).Value
+        Dim ic As Variant: ic = wsRQ.Cells(r, 1).Value
+        Dim pr As Variant: pr = wsRQ.Cells(r, 2).Value
 
-        If cc <> "" And ic <> "" And pr <> "" And qm <> "" Then
+        If ic <> "" And pr <> "" Then
             nbOps = nbOps + 1
-            ReDim Preserve cardCodes(1 To nbOps)
             ReDim Preserve itemCodes(1 To nbOps)
-            ReDim Preserve qteMins(1 To nbOps)
             ReDim Preserve prix(1 To nbOps)
             ReDim Preserve devises(1 To nbOps)
             ReDim Preserve dateDe(1 To nbOps)
             ReDim Preserve dateA(1 To nbOps)
             ReDim Preserve listes(1 To nbOps)
-            cardCodes(nbOps) = CStr(cc)
             itemCodes(nbOps) = CStr(ic)
-            qteMins(nbOps) = CStr(qm)
             prix(nbOps) = Replace(CStr(pr), ",", ".")
 
-            Dim dv As Variant: dv = wsRQ.Cells(r, 5).Value
+            Dim dv As Variant: dv = wsRQ.Cells(r, 3).Value
             If dv = "" Then devises(nbOps) = "$" Else devises(nbOps) = CStr(dv)
 
-            Dim dd As Variant: dd = wsRQ.Cells(r, 6).Value
+            Dim dd As Variant: dd = wsRQ.Cells(r, 4).Value
             If IsDate(dd) Then
                 dateDe(nbOps) = Format(CDate(dd), "yyyymmdd")
             ElseIf dd <> "" Then
@@ -1100,7 +1091,7 @@ Public Sub AppliquerRemiseQte()
                 dateDe(nbOps) = Format(Date, "yyyymmdd")
             End If
 
-            Dim da As Variant: da = wsRQ.Cells(r, 7).Value
+            Dim da As Variant: da = wsRQ.Cells(r, 5).Value
             If IsDate(da) Then
                 dateA(nbOps) = Format(CDate(da), "yyyymmdd")
             ElseIf da <> "" Then
@@ -1109,29 +1100,29 @@ Public Sub AppliquerRemiseQte()
                 dateA(nbOps) = "20991231"
             End If
 
-            Dim ls As Variant: ls = wsRQ.Cells(r, 8).Value
-            If ls = "" Then listes(nbOps) = "4" Else listes(nbOps) = CStr(ls)
+            Dim ls As Variant: ls = wsRQ.Cells(r, 6).Value
+            If ls = "" Then listes(nbOps) = "4" Else listes(nbOps) = CStr(CLng(ls))
         End If
     Next r
 
     If nbOps = 0 Then
         MsgBox "Aucune operation saisie." & vbCrLf & vbCrLf & _
                "Remplissez les colonnes:" & vbCrLf & _
-               "A = Code Client, B = Code Article, C = Qte Min, D = Prix" & vbCrLf & _
-               "E = Devise ($ par defaut), F = Date debut, G = Date fin, H = Liste (4 par defaut)", vbExclamation
+               "A = Code Article, B = Prix, C = Devise ($ par defaut)" & vbCrLf & _
+               "D = Date debut, E = Date fin, F = Liste de prix (4 par defaut)", vbExclamation
         Exit Sub
     End If
 
     Dim msg As String, g As Long
-    msg = "REMISE QTE - " & nbOps & " lignes a importer:" & vbCrLf & vbCrLf
+    msg = "REMISE QTE/PERIODE - " & nbOps & " lignes a importer:" & vbCrLf & vbCrLf
     Dim mx As Long: mx = nbOps: If mx > 20 Then mx = 20
     For g = 1 To mx
-        msg = msg & cardCodes(g) & " / " & itemCodes(g) & " >= " & qteMins(g) & " = " & prix(g) & devises(g) & " (L" & listes(g) & ")" & vbCrLf
+        msg = msg & itemCodes(g) & " = " & prix(g) & devises(g) & " (Liste *" & listes(g) & ") " & dateDe(g) & "-" & dateA(g) & vbCrLf
     Next g
     If nbOps > 20 Then msg = msg & "... et " & (nbOps - 20) & " autres" & vbCrLf
-    msg = msg & vbCrLf & "Ecriture dans OSPP + SPP2." & vbCrLf & "CONFIRMER?"
+    msg = msg & vbCrLf & "Ecriture dans OSPP + SPP1 (CardCode = *Liste)." & vbCrLf & "CONFIRMER?"
 
-    If MsgBox(msg, vbYesNo + vbQuestion, "Confirmer Remise Qte") <> vbYes Then Exit Sub
+    If MsgBox(msg, vbYesNo + vbQuestion, "Confirmer Remise Qte/Periode") <> vbYes Then Exit Sub
 
     Application.StatusBar = "Connexion SAP..."
     Dim co As Object: Set co = ConnectSAP()
@@ -1142,9 +1133,9 @@ Public Sub AppliquerRemiseQte()
     Dim sql As String
 
     For g = 1 To nbOps
-        Application.StatusBar = "Remise qte " & g & "/" & nbOps & " - " & cardCodes(g) & " / " & itemCodes(g) & "..."
-        Dim cCard As String: cCard = Replace(cardCodes(g), "'", "''")
+        Dim cCard As String: cCard = "*" & listes(g)
         Dim cItem As String: cItem = Replace(itemCodes(g), "'", "''")
+        Application.StatusBar = "Remise qte " & g & "/" & nbOps & " - *" & listes(g) & " / " & itemCodes(g) & "..."
 
         ' 1) OSPP header - check if exists
         Dim rsChk As Object: Set rsChk = RunQuery(co, _
@@ -1160,37 +1151,37 @@ Public Sub AppliquerRemiseQte()
             Set rsI = Nothing
         End If
 
-        ' 2) SPP2 lines - check if exists for this qty + date range
+        ' 2) SPP1 lines - check if exists for this date range
         Dim rsChk2 As Object: Set rsChk2 = RunQuery(co, _
-            "SELECT COUNT(*) AS ""CNT"" FROM ""SPP2"" WHERE ""ItemCode"" = '" & cItem & "' AND ""CardCode"" = '" & cCard & _
-            "' AND ""ListNum"" = " & listes(g) & " AND ""Amount"" = " & qteMins(g) & " AND ""FromDate"" = '" & dateDe(g) & "'")
+            "SELECT COUNT(*) AS ""CNT"" FROM ""SPP1"" WHERE ""ItemCode"" = '" & cItem & "' AND ""CardCode"" = '" & cCard & _
+            "' AND ""ListNum"" = " & listes(g) & " AND ""FromDate"" = '" & dateDe(g) & "'")
         Dim cnt2 As Long: cnt2 = CLng(GF(rsChk2, "CNT"))
         Set rsChk2 = Nothing
 
         If cnt2 > 0 Then
-            sql = "UPDATE ""SPP2"" SET ""Price"" = " & prix(g) & ", ""Currency"" = '" & devises(g) & "', ""ToDate"" = '" & dateA(g) & _
+            sql = "UPDATE ""SPP1"" SET ""Price"" = " & prix(g) & ", ""Currency"" = '" & devises(g) & "', ""ToDate"" = '" & dateA(g) & _
                   "', ""AutoUpdt"" = 'N' WHERE ""ItemCode"" = '" & cItem & "' AND ""CardCode"" = '" & cCard & _
-                  "' AND ""ListNum"" = " & listes(g) & " AND ""Amount"" = " & qteMins(g) & " AND ""FromDate"" = '" & dateDe(g) & "'"
+                  "' AND ""ListNum"" = " & listes(g) & " AND ""FromDate"" = '" & dateDe(g) & "'"
         Else
             Dim rsLN As Object: Set rsLN = RunQuery(co, _
-                "SELECT IFNULL(MAX(""LINENUM""), -1) + 1 AS ""NXT"" FROM ""SPP2"" WHERE ""ItemCode"" = '" & cItem & "' AND ""CardCode"" = '" & cCard & "'")
+                "SELECT IFNULL(MAX(""LINENUM""), -1) + 1 AS ""NXT"" FROM ""SPP1"" WHERE ""ItemCode"" = '" & cItem & "' AND ""CardCode"" = '" & cCard & "'")
             Dim nxtLine As Long: nxtLine = CLng(GF(rsLN, "NXT"))
             Set rsLN = Nothing
 
-            sql = "INSERT INTO ""SPP2"" (""ItemCode"", ""CardCode"", ""LINENUM"", ""Currency"", ""AutoUpdt"", ""ToDate"", ""Discount"", ""Price"", ""FromDate"", ""ListNum"", ""Amount"") VALUES ('" & _
-                  cItem & "', '" & cCard & "', " & nxtLine & ", '" & devises(g) & "', 'N', '" & dateA(g) & "', 0, " & prix(g) & ", '" & dateDe(g) & "', " & listes(g) & ", " & qteMins(g) & ")"
+            sql = "INSERT INTO ""SPP1"" (""ItemCode"", ""CardCode"", ""LINENUM"", ""Currency"", ""AutoUpdt"", ""ToDate"", ""Discount"", ""Price"", ""FromDate"", ""ListNum"") VALUES ('" & _
+                  cItem & "', '" & cCard & "', " & nxtLine & ", '" & devises(g) & "', 'N', '" & dateA(g) & "', 0, " & prix(g) & ", '" & dateDe(g) & "', " & listes(g) & ")"
         End If
 
         Dim rsRQ As Object: Set rsRQ = co.GetBusinessObject(300)
         CallByName rsRQ, "DoQuery", VbMethod, sql
         Set rsRQ = Nothing
 
-        WriteLog "REMISE QTE: " & cardCodes(g) & " / " & itemCodes(g) & " >= " & qteMins(g) & " = " & prix(g) & devises(g) & " L" & listes(g) & " " & dateDe(g) & "-" & dateA(g)
+        WriteLog "REMISE QTE: *" & listes(g) & " / " & itemCodes(g) & " = " & prix(g) & devises(g) & " L" & listes(g) & " " & dateDe(g) & "-" & dateA(g)
         cntOK = cntOK + 1
     Next g
 
     WriteLog "REMISE QTE TERMINE: " & cntOK & " remises importees"
-    MsgBox "Termine! " & cntOK & " remises par quantite importees (OSPP + SPP2).", vbInformation
+    MsgBox "Termine! " & cntOK & " remises par periode importees (OSPP + SPP1).", vbInformation
     Application.StatusBar = "Termine - " & cntOK & " remises importees"
     GoTo CleanRQ
 
@@ -1244,5 +1235,5 @@ Write-Host "    - AppliquerFacteurs      : Applique les facteurs saisis"
 Write-Host "    - AppliquerPrixNet       : Applique les prix net clients"
 Write-Host "    - AppliquerImportFinition: Import finition (prix net + facteurs)"
 Write-Host "    - AppliquerPrixSpeciaux  : Prix speciaux par partenaire (OSPP+SPP1)"
-Write-Host "    - AppliquerRemiseQte    : Remise par quantite et periode (OSPP+SPP2)"
+Write-Host "    - AppliquerRemiseQte    : Remise par quantite et periode (OSPP+SPP1, *Liste)"
 Write-Host "====================================="
