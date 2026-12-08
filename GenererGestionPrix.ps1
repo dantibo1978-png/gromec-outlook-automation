@@ -7,11 +7,34 @@
 
 $xlsmPath = "U:\GromecOutlook\GestionPrix.xlsm"
 
+# Fermer Excel s'il a le fichier ouvert
+$procs = Get-Process Excel -ErrorAction SilentlyContinue
+if ($procs -and (Test-Path $xlsmPath)) {
+    try {
+        $tmpXl = [System.Runtime.InteropServices.Marshal]::GetActiveObject("Excel.Application")
+        foreach ($w in $tmpXl.Workbooks) {
+            if ($w.FullName -eq $xlsmPath) { $w.Close($false); break }
+        }
+        [System.Runtime.InteropServices.Marshal]::ReleaseComObject($tmpXl) | Out-Null
+    } catch {}
+    Start-Sleep -Milliseconds 500
+}
 if (Test-Path $xlsmPath) { Remove-Item $xlsmPath -Force }
 
 $xl = New-Object -ComObject Excel.Application
 $xl.Visible = $true
 $xl.DisplayAlerts = $false
+
+function Set-Headers($ws, [int]$row, [int]$startCol, [string[]]$headers, [long]$bgColor, [long]$fgColor) {
+    $endCol = $startCol + $headers.Count - 1
+    $startCell = $ws.Cells($row, $startCol)
+    $endCell = $ws.Cells($row, $endCol)
+    $rng = $ws.Range($startCell, $endCell)
+    $rng.Value2 = $headers
+    $rng.Font.Bold = $true
+    $rng.Interior.Color = $bgColor
+    $rng.Font.Color = $fgColor
+}
 
 $wb = $xl.Workbooks.Add()
 
@@ -44,13 +67,7 @@ $wsFact.Cells(3,1).Font.Italic = $true
 
 # Headers row 5
 $hdrF = @("Code Famille","Nom du groupe","Liste cible","Liste base","Facteur")
-for ($i = 0; $i -lt $hdrF.Count; $i++) {
-    $c = $wsFact.Cells(5, $i+1)
-    $c.Value2 = $hdrF[$i]
-    $c.Font.Bold = $true
-    $c.Interior.Color = 0x8B4513
-    $c.Font.Color = 0xFFFFFF
-}
+Set-Headers $wsFact 5 1 $hdrF 0x8B4513 0xFFFFFF
 $wsFact.Columns("A:A").ColumnWidth = 12
 $wsFact.Columns("B:B").ColumnWidth = 38
 $wsFact.Columns("C:C").ColumnWidth = 14
@@ -69,13 +86,7 @@ for ($r = 7; $r -le 505; $r += 2) {
 
 # Reference listes de prix (colonnes G-J)
 $hdrRef = @("#","Nom de la liste","Base #","Facteur SAP")
-for ($i = 0; $i -lt $hdrRef.Count; $i++) {
-    $c = $wsFact.Cells(5, 7 + $i)
-    $c.Value2 = $hdrRef[$i]
-    $c.Font.Bold = $true
-    $c.Interior.Color = 0x003366
-    $c.Font.Color = 0xFFFFFF
-}
+Set-Headers $wsFact 5 7 $hdrRef 0x003366 0xFFFFFF
 $wsFact.Columns("G:G").ColumnWidth = 6
 $wsFact.Columns("H:H").ColumnWidth = 30
 $wsFact.Columns("I:I").ColumnWidth = 8
@@ -108,13 +119,7 @@ $wsPrixNet.Cells(3,1).Font.Color = 0x808080
 $wsPrixNet.Cells(3,1).Font.Italic = $true
 
 $hdrPN = @("Code Article","Prix net","Liste de prix")
-for ($i = 0; $i -lt $hdrPN.Count; $i++) {
-    $c = $wsPrixNet.Cells(5, $i+1)
-    $c.Value2 = $hdrPN[$i]
-    $c.Font.Bold = $true
-    $c.Interior.Color = 0x006400
-    $c.Font.Color = 0xFFFFFF
-}
+Set-Headers $wsPrixNet 5 1 $hdrPN 0x006400 0xFFFFFF
 $wsPrixNet.Columns("A:A").ColumnWidth = 20
 $wsPrixNet.Columns("B:B").ColumnWidth = 14
 $wsPrixNet.Columns("C:C").ColumnWidth = 14
@@ -127,13 +132,7 @@ for ($r = 7; $r -le 505; $r += 2) {
 
 # Reference listes sur Prix Net (E-H, avec D comme spacer)
 $hdrRefPN = @("#","Nom de la liste","Base #","Facteur SAP")
-for ($i = 0; $i -lt $hdrRefPN.Count; $i++) {
-    $c = $wsPrixNet.Cells(5, 5 + $i)
-    $c.Value2 = $hdrRefPN[$i]
-    $c.Font.Bold = $true
-    $c.Interior.Color = 0x003366
-    $c.Font.Color = 0xFFFFFF
-}
+Set-Headers $wsPrixNet 5 5 $hdrRefPN 0x003366 0xFFFFFF
 $wsPrixNet.Columns("D:D").ColumnWidth = 3
 $wsPrixNet.Columns("E:E").ColumnWidth = 6
 $wsPrixNet.Columns("F:F").ColumnWidth = 30
@@ -161,42 +160,31 @@ $wsFini.Cells(5,1).Font.Bold = $true
 
 $defaultListes = @("1", "2", "10", "64", "4", "9", "17", "", "", "", "")
 $defaultBases  = @("0", "0",  "2",  "2", "2", "2",  "2", "2", "2", "2", "2")
-for ($i = 0; $i -lt $defaultListes.Count; $i++) {
-    $col = $i + 2
-    $wsFini.Cells(4, $col).Value2 = $defaultListes[$i]
-    $wsFini.Cells(4, $col).Interior.Color = 0xE0FFFF
-    $wsFini.Cells(4, $col).Font.Bold = $true
-    $wsFini.Cells(4, $col).HorizontalAlignment = -4108
-    if ($i -le 1) {
-        $wsFini.Cells(5, $col).Value2 = "Prix net"
-        $wsFini.Cells(5, $col).Font.Italic = $true
-    } else {
-        $wsFini.Cells(5, $col).Value2 = $defaultBases[$i]
-        $wsFini.Cells(5, $col).Interior.Color = 0xE0FFFF
-    }
-    $wsFini.Cells(5, $col).HorizontalAlignment = -4108
-}
+# Row 4: listes (B4:L4)
+$rngL = $wsFini.Range("B4:L4")
+$rngL.Value2 = $defaultListes
+$rngL.Interior.Color = 0xE0FFFF
+$rngL.Font.Bold = $true
+$rngL.HorizontalAlignment = -4108
+# Row 5: bases (B5:L5)
+$basesRow = @("Prix net","Prix net","2","2","2","2","2","2","2","2","2")
+$rngB = $wsFini.Range("B5:L5")
+$rngB.Value2 = $basesRow
+$rngB.HorizontalAlignment = -4108
+$wsFini.Range("B5:C5").Font.Italic = $true
+$wsFini.Range("D5:L5").Interior.Color = 0xE0FFFF
 
-# Headers row 7
-$wsFini.Cells(7, 1).Value2 = "Code Article"
-$wsFini.Cells(7, 1).Font.Bold = $true
-$wsFini.Cells(7, 1).Interior.Color = 0x800080
-$wsFini.Cells(7, 1).Font.Color = 0xFFFFFF
-for ($i = 0; $i -lt $defaultListes.Count; $i++) {
-    $col = $i + 2
-    $c = $wsFini.Cells(7, $col)
-    if ($i -le 1) { $c.Value2 = "Prix net" } else { $c.Value2 = "Facteur" }
-    $c.Font.Bold = $true
-    $c.Interior.Color = 0x800080
-    $c.Font.Color = 0xFFFFFF
-    $c.HorizontalAlignment = -4108
-}
+# Headers row 7 (A7:L7)
+$hdrFini7 = @("Code Article","Prix net","Prix net","Facteur","Facteur","Facteur","Facteur","Facteur","Facteur","Facteur","Facteur","Facteur")
+$rng7 = $wsFini.Range("A7:L7")
+$rng7.Value2 = $hdrFini7
+$rng7.Font.Bold = $true
+$rng7.Interior.Color = 0x800080
+$rng7.Font.Color = 0xFFFFFF
+$wsFini.Range("B7:L7").HorizontalAlignment = -4108
 
 $wsFini.Columns("A:A").ColumnWidth = 18
-for ($i = 0; $i -lt $defaultListes.Count; $i++) {
-    $colLetter = [char](66 + $i)
-    $wsFini.Columns("${colLetter}:${colLetter}").ColumnWidth = 12
-}
+$wsFini.Range("B:L").ColumnWidth = 12
 
 # 2000 input rows (8-2007) with alternating colors — 12 columns (A-L)
 $wsFini.Range("A8:L2007").Interior.Color = 0xE0FFFF
@@ -206,13 +194,7 @@ for ($r = 9; $r -le 2007; $r += 2) {
 
 # Reference listes (N-Q, avec M comme spacer)
 $hdrRefFini = @("#","Nom de la liste","Base #","Facteur SAP")
-for ($i = 0; $i -lt $hdrRefFini.Count; $i++) {
-    $c = $wsFini.Cells(7, 14 + $i)
-    $c.Value2 = $hdrRefFini[$i]
-    $c.Font.Bold = $true
-    $c.Interior.Color = 0x003366
-    $c.Font.Color = 0xFFFFFF
-}
+Set-Headers $wsFini 7 14 $hdrRefFini 0x003366 0xFFFFFF
 $wsFini.Columns("M:M").ColumnWidth = 3
 $wsFini.Columns("N:N").ColumnWidth = 6
 $wsFini.Columns("O:O").ColumnWidth = 30
@@ -234,13 +216,7 @@ $wsSP.Cells(3,1).Font.Color = 0x808080
 $wsSP.Cells(3,1).Font.Italic = $true
 
 $hdrSP = @("Code Client","Code Article","Prix","Devise","Date debut","Date fin","Liste")
-for ($i = 0; $i -lt $hdrSP.Count; $i++) {
-    $c = $wsSP.Cells(5, $i+1)
-    $c.Value2 = $hdrSP[$i]
-    $c.Font.Bold = $true
-    $c.Interior.Color = 0xCC3300
-    $c.Font.Color = 0xFFFFFF
-}
+Set-Headers $wsSP 5 1 $hdrSP 0xCC3300 0xFFFFFF
 $wsSP.Columns("A:A").ColumnWidth = 16
 $wsSP.Columns("B:B").ColumnWidth = 18
 $wsSP.Columns("C:C").ColumnWidth = 14
@@ -267,13 +243,7 @@ for ($r = 7; $r -le 505; $r += 2) {
 }
 
 $hdrRefSP = @("#","Nom de la liste","Base #","Facteur SAP")
-for ($i = 0; $i -lt $hdrRefSP.Count; $i++) {
-    $c = $wsSP.Cells(5, 9 + $i)
-    $c.Value2 = $hdrRefSP[$i]
-    $c.Font.Bold = $true
-    $c.Interior.Color = 0x003366
-    $c.Font.Color = 0xFFFFFF
-}
+Set-Headers $wsSP 5 9 $hdrRefSP 0x003366 0xFFFFFF
 $wsSP.Columns("H:H").ColumnWidth = 3
 $wsSP.Columns("I:I").ColumnWidth = 6
 $wsSP.Columns("J:J").ColumnWidth = 30
@@ -295,13 +265,7 @@ $wsRQ.Cells(3,1).Font.Color = 0x808080
 $wsRQ.Cells(3,1).Font.Italic = $true
 
 $hdrRQ = @("Code Article","Prix","Devise","Date debut","Date fin","Liste")
-for ($i = 0; $i -lt $hdrRQ.Count; $i++) {
-    $c = $wsRQ.Cells(5, $i+1)
-    $c.Value2 = $hdrRQ[$i]
-    $c.Font.Bold = $true
-    $c.Interior.Color = 0x006633
-    $c.Font.Color = 0xFFFFFF
-}
+Set-Headers $wsRQ 5 1 $hdrRQ 0x006633 0xFFFFFF
 $wsRQ.Columns("A:A").ColumnWidth = 18
 $wsRQ.Columns("B:B").ColumnWidth = 14
 $wsRQ.Columns("C:C").ColumnWidth = 10
@@ -333,13 +297,7 @@ $btnRQ.OnAction = "AppliquerRemiseQte"
 
 # ===== ONGLET GROUPES =====
 $hdrG = @("Code Famille","Nom du groupe","Code SAP","Nb articles")
-for ($i = 0; $i -lt $hdrG.Count; $i++) {
-    $c = $wsGroupes.Cells(1, $i+1)
-    $c.Value2 = $hdrG[$i]
-    $c.Font.Bold = $true
-    $c.Interior.Color = 0x8B4513
-    $c.Font.Color = 0xFFFFFF
-}
+Set-Headers $wsGroupes 1 1 $hdrG 0x8B4513 0xFFFFFF
 $wsGroupes.Columns("A:A").ColumnWidth = 12
 $wsGroupes.Columns("B:B").ColumnWidth = 35
 $wsGroupes.Columns("C:C").ColumnWidth = 10
@@ -347,13 +305,7 @@ $wsGroupes.Columns("D:D").ColumnWidth = 12
 
 # ===== ONGLET LISTES =====
 $hdrL = @("#","Nom de la liste","Base #","Facteur")
-for ($i = 0; $i -lt $hdrL.Count; $i++) {
-    $c = $wsListes.Cells(1, $i+1)
-    $c.Value2 = $hdrL[$i]
-    $c.Font.Bold = $true
-    $c.Interior.Color = 0x003366
-    $c.Font.Color = 0xFFFFFF
-}
+Set-Headers $wsListes 1 1 $hdrL 0x003366 0xFFFFFF
 $wsListes.Columns("A:A").ColumnWidth = 6
 $wsListes.Columns("B:B").ColumnWidth = 35
 $wsListes.Columns("C:C").ColumnWidth = 8
