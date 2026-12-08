@@ -2855,8 +2855,12 @@ ACTION_REQUISE : le fournisseur demande une action/decision a Gromec AVANT de tr
 - PO revise requis ("revised PO required", "order on hold")
 - Probleme bloquant ("await your confirmation to proceed", "need your approval")
 => DECISION=TRAITER + QTYPE=ACTION_REQUISE (pas CONFIRMATION)
+ATTENTION : ACTION_REQUISE exige AUSSI des donnees chiffrees (prix, quantites, tableau). Un message vague qui MENTIONNE un ecart ou un credit futur sans fournir de chiffres precis n'est PAS ACTION_REQUISE, c'est IGNORER. Exemples a IGNORER :
+- "partial shipped, will process credit for price difference" (aucun chiffre)
+- "we will send revised pricing shortly" (pas encore de prix)
+- "noted, will advise on qty" (aucun detail)
 
-IMPORTANT : la presence d'un numero de commande, d'un nom de fournisseur ou du mot "commande"/"order" ne suffit PAS. Il faut des DONNEES CHIFFREES (prix, quantites, montants) pour classifier TRAITER.
+IMPORTANT : la presence d'un numero de commande, d'un nom de fournisseur ou du mot "commande"/"order" ne suffit PAS. Il faut des DONNEES CHIFFREES (prix, quantites, montants) pour classifier TRAITER ou ACTION_REQUISE.
 
 IGNORER si le courriel correspond a une de ces categories :
 - Newsletter, publicite, promotion sans lien avec une commande specifique
