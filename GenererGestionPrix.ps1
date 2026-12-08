@@ -58,20 +58,13 @@ $wsFact.Columns("D:D").ColumnWidth = 14
 $wsFact.Columns("E:E").ColumnWidth = 12
 
 # Pre-fill 20 input rows with alternating colors and VLOOKUP formula
-for ($r = 6; $r -le 25; $r++) {
-    # Col A: Code Grp (saisie) - jaune clair
+for ($r = 6; $r -le 505; $r++) {
     $wsFact.Cells($r, 1).Interior.Color = 0xE0FFFF
-    # Col B: Nom du groupe (VLOOKUP auto)
     $wsFact.Cells($r, 2).Formula = "=IF(A$r="""","""",IFERROR(VLOOKUP(A$r,Groupes!A:B,2,FALSE),""Groupe inconnu""))"
     $wsFact.Cells($r, 2).Font.Color = 0x404040
-    # Col C: Liste cible (saisie) - jaune clair
     $wsFact.Cells($r, 3).Interior.Color = 0xE0FFFF
-    # Col D: Liste base (saisie) - jaune clair
     $wsFact.Cells($r, 4).Interior.Color = 0xE0FFFF
-    # Col E: Facteur (saisie) - jaune clair
     $wsFact.Cells($r, 5).Interior.Color = 0xE0FFFF
-
-    # Lignes alternees
     if (($r - 6) % 2 -eq 1) {
         for ($c = 1; $c -le 5; $c++) {
             $wsFact.Cells($r, $c).Interior.Color = 0xFFF8F0
@@ -117,7 +110,7 @@ $wsPrixNet.Columns("A:A").ColumnWidth = 20
 $wsPrixNet.Columns("B:B").ColumnWidth = 14
 $wsPrixNet.Columns("C:C").ColumnWidth = 14
 
-for ($r = 6; $r -le 25; $r++) {
+for ($r = 6; $r -le 505; $r++) {
     $wsPrixNet.Cells($r, 1).Interior.Color = 0xE0FFFF
     $wsPrixNet.Cells($r, 2).Interior.Color = 0xE0FFFF
     $wsPrixNet.Cells($r, 2).NumberFormat = "0.00"
@@ -197,8 +190,8 @@ for ($i = 0; $i -lt $defaultListes.Count; $i++) {
     $wsFini.Columns("${colLetter}:${colLetter}").ColumnWidth = 12
 }
 
-# 60 input rows (8-67) with alternating colors — 12 columns (A-L)
-for ($r = 8; $r -le 67; $r++) {
+# 2000 input rows (8-2007) with alternating colors — 12 columns (A-L)
+for ($r = 8; $r -le 2007; $r++) {
     for ($col = 1; $col -le 12; $col++) {
         $wsFini.Cells($r, $col).Interior.Color = 0xE0FFFF
     }
@@ -258,7 +251,7 @@ $wsSP.Cells(4,7).Font.Color = 0x808080
 $wsSP.Cells(4,7).Font.Italic = $true
 $wsSP.Cells(4,7).Font.Size = 9
 
-for ($r = 6; $r -le 205; $r++) {
+for ($r = 6; $r -le 505; $r++) {
     for ($col = 1; $col -le 7; $col++) {
         $wsSP.Cells($r, $col).Interior.Color = 0xE0FFFF
     }
@@ -319,7 +312,7 @@ $wsRQ.Cells(4,6).Font.Color = 0x808080
 $wsRQ.Cells(4,6).Font.Italic = $true
 $wsRQ.Cells(4,6).Font.Size = 9
 
-for ($r = 6; $r -le 205; $r++) {
+for ($r = 6; $r -le 505; $r++) {
     for ($col = 1; $col -le 6; $col++) {
         $wsRQ.Cells($r, $col).Interior.Color = 0xE0FFE0
     }
@@ -596,7 +589,7 @@ Public Sub AppliquerFacteurs()
     Dim r As Long
 
     r = 6
-    Do While r <= 25
+    Do While r <= 505
         Dim codeFamille As Variant: codeFamille = wsF.Cells(r, 1).Value
         Dim listeCible As Variant: listeCible = wsF.Cells(r, 3).Value
         Dim listeBase As Variant: listeBase = wsF.Cells(r, 4).Value
@@ -705,7 +698,7 @@ Public Sub AppliquerPrixNet()
     Dim nbOps As Long: nbOps = 0
     Dim r As Long
 
-    For r = 6 To 25
+    For r = 6 To 505
         Dim codeArt As Variant: codeArt = wsPN.Cells(r, 1).Value
         Dim prixNet As Variant: prixNet = wsPN.Cells(r, 2).Value
         Dim listeCible As Variant: listeCible = wsPN.Cells(r, 3).Value
@@ -815,7 +808,7 @@ Public Sub AppliquerImportFinition()
 
     Dim items() As String, nbItems As Long: nbItems = 0
     Dim r As Long
-    For r = 8 To 67
+    For r = 8 To 2007
         If wsFI.Cells(r, 1).Value <> "" Then
             nbItems = nbItems + 1
             ReDim Preserve items(1 To nbItems)
@@ -913,7 +906,7 @@ Public Sub AppliquerPrixSpeciaux()
     Dim nbOps As Long: nbOps = 0
     Dim r As Long
 
-    For r = 6 To 205
+    For r = 6 To 505
         Dim cc As Variant: cc = wsSP.Cells(r, 1).Value
         Dim ic As Variant: ic = wsSP.Cells(r, 2).Value
         Dim pr As Variant: pr = wsSP.Cells(r, 3).Value
@@ -1065,7 +1058,7 @@ Public Sub AppliquerRemiseQte()
     Dim nbOps As Long: nbOps = 0
     Dim r As Long
 
-    For r = 6 To 205
+    For r = 6 To 505
         Dim ic As Variant: ic = wsRQ.Cells(r, 1).Value
         Dim pr As Variant: pr = wsRQ.Cells(r, 2).Value
 
@@ -1197,6 +1190,39 @@ CleanRQ:
     Application.ScreenUpdating = True
 End Sub
 
+Public Sub ToutEffacer()
+    If MsgBox("Effacer TOUTES les donnees saisies sur tous les onglets?" & vbCrLf & vbCrLf & _
+              "- Facteurs" & vbCrLf & _
+              "- Prix Net" & vbCrLf & _
+              "- Import Finition" & vbCrLf & _
+              "- Prix Speciaux" & vbCrLf & _
+              "- Remise Qte" & vbCrLf & vbCrLf & _
+              "(Les onglets Groupes et Listes ne sont pas touches)", _
+              vbYesNo + vbExclamation, "Tout Effacer") <> vbYes Then Exit Sub
+
+    Application.ScreenUpdating = False
+
+    Dim ws As Worksheet
+    Set ws = ThisWorkbook.Sheets("Facteurs")
+    ws.Range("A6:A505").ClearContents
+    ws.Range("C6:E505").ClearContents
+
+    Set ws = ThisWorkbook.Sheets("Prix Net")
+    ws.Range("A6:C505").ClearContents
+
+    Set ws = ThisWorkbook.Sheets("Import Finition")
+    ws.Range("A8:L2007").ClearContents
+
+    Set ws = ThisWorkbook.Sheets("Prix Speciaux")
+    ws.Range("A6:G505").ClearContents
+
+    Set ws = ThisWorkbook.Sheets("Remise Qte")
+    ws.Range("A6:F505").ClearContents
+
+    Application.ScreenUpdating = True
+    MsgBox "Toutes les donnees ont ete effacees!", vbInformation
+End Sub
+
 Public Sub TestUpdateSQL()
     Dim co As Object: Set co = ConnectSAP()
     If co Is Nothing Then Exit Sub
@@ -1238,4 +1264,5 @@ Write-Host "    - AppliquerPrixNet       : Applique les prix net clients"
 Write-Host "    - AppliquerImportFinition: Import finition (prix net + facteurs)"
 Write-Host "    - AppliquerPrixSpeciaux  : Prix speciaux par partenaire (OSPP+SPP1)"
 Write-Host "    - AppliquerRemiseQte    : Remise par quantite et periode (OSPP+SPP1, *Liste)"
+Write-Host "    - ToutEffacer           : Efface toutes les donnees saisies"
 Write-Host "====================================="
