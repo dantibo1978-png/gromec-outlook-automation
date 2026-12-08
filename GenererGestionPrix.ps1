@@ -57,19 +57,14 @@ $wsFact.Columns("C:C").ColumnWidth = 14
 $wsFact.Columns("D:D").ColumnWidth = 14
 $wsFact.Columns("E:E").ColumnWidth = 12
 
-# Pre-fill 20 input rows with alternating colors and VLOOKUP formula
+# Pre-fill 500 input rows with alternating colors and VLOOKUP formula
+$wsFact.Range("A6:E505").Interior.Color = 0xE0FFFF
+$wsFact.Range("B6:B505").Font.Color = 0x404040
 for ($r = 6; $r -le 505; $r++) {
-    $wsFact.Cells($r, 1).Interior.Color = 0xE0FFFF
     $wsFact.Cells($r, 2).Formula = "=IF(A$r="""","""",IFERROR(VLOOKUP(A$r,Groupes!A:B,2,FALSE),""Groupe inconnu""))"
-    $wsFact.Cells($r, 2).Font.Color = 0x404040
-    $wsFact.Cells($r, 3).Interior.Color = 0xE0FFFF
-    $wsFact.Cells($r, 4).Interior.Color = 0xE0FFFF
-    $wsFact.Cells($r, 5).Interior.Color = 0xE0FFFF
-    if (($r - 6) % 2 -eq 1) {
-        for ($c = 1; $c -le 5; $c++) {
-            $wsFact.Cells($r, $c).Interior.Color = 0xFFF8F0
-        }
-    }
+}
+for ($r = 7; $r -le 505; $r += 2) {
+    $wsFact.Range("A${r}:E${r}").Interior.Color = 0xFFF8F0
 }
 
 # Reference listes de prix (colonnes G-J)
@@ -110,16 +105,10 @@ $wsPrixNet.Columns("A:A").ColumnWidth = 20
 $wsPrixNet.Columns("B:B").ColumnWidth = 14
 $wsPrixNet.Columns("C:C").ColumnWidth = 14
 
-for ($r = 6; $r -le 505; $r++) {
-    $wsPrixNet.Cells($r, 1).Interior.Color = 0xE0FFFF
-    $wsPrixNet.Cells($r, 2).Interior.Color = 0xE0FFFF
-    $wsPrixNet.Cells($r, 2).NumberFormat = "0.00"
-    $wsPrixNet.Cells($r, 3).Interior.Color = 0xE0FFFF
-    if (($r - 6) % 2 -eq 1) {
-        for ($c = 1; $c -le 3; $c++) {
-            $wsPrixNet.Cells($r, $c).Interior.Color = 0xFFF8F0
-        }
-    }
+$wsPrixNet.Range("A6:C505").Interior.Color = 0xE0FFFF
+$wsPrixNet.Range("B6:B505").NumberFormat = "0.00"
+for ($r = 7; $r -le 505; $r += 2) {
+    $wsPrixNet.Range("A${r}:C${r}").Interior.Color = 0xFFF8F0
 }
 
 # Reference listes sur Prix Net (E-H, avec D comme spacer)
@@ -191,15 +180,9 @@ for ($i = 0; $i -lt $defaultListes.Count; $i++) {
 }
 
 # 2000 input rows (8-2007) with alternating colors — 12 columns (A-L)
-for ($r = 8; $r -le 2007; $r++) {
-    for ($col = 1; $col -le 12; $col++) {
-        $wsFini.Cells($r, $col).Interior.Color = 0xE0FFFF
-    }
-    if (($r - 8) % 2 -eq 1) {
-        for ($cc = 1; $cc -le 12; $cc++) {
-            $wsFini.Cells($r, $cc).Interior.Color = 0xFFF8F0
-        }
-    }
+$wsFini.Range("A8:L2007").Interior.Color = 0xE0FFFF
+for ($r = 9; $r -le 2007; $r += 2) {
+    $wsFini.Range("A${r}:L${r}").Interior.Color = 0xFFF8F0
 }
 
 # Reference listes (N-Q, avec M comme spacer)
@@ -251,18 +234,12 @@ $wsSP.Cells(4,7).Font.Color = 0x808080
 $wsSP.Cells(4,7).Font.Italic = $true
 $wsSP.Cells(4,7).Font.Size = 9
 
-for ($r = 6; $r -le 505; $r++) {
-    for ($col = 1; $col -le 7; $col++) {
-        $wsSP.Cells($r, $col).Interior.Color = 0xE0FFFF
-    }
-    $wsSP.Cells($r, 3).NumberFormat = "0.00"
-    $wsSP.Cells($r, 5).NumberFormat = "@"
-    $wsSP.Cells($r, 6).NumberFormat = "@"
-    if (($r - 6) % 2 -eq 1) {
-        for ($cc = 1; $cc -le 7; $cc++) {
-            $wsSP.Cells($r, $cc).Interior.Color = 0xFFF8F0
-        }
-    }
+$wsSP.Range("A6:G505").Interior.Color = 0xE0FFFF
+$wsSP.Range("C6:C505").NumberFormat = "0.00"
+$wsSP.Range("E6:E505").NumberFormat = "@"
+$wsSP.Range("F6:F505").NumberFormat = "@"
+for ($r = 7; $r -le 505; $r += 2) {
+    $wsSP.Range("A${r}:G${r}").Interior.Color = 0xFFF8F0
 }
 
 $hdrRefSP = @("#","Nom de la liste","Base #","Facteur SAP")
@@ -312,18 +289,12 @@ $wsRQ.Cells(4,6).Font.Color = 0x808080
 $wsRQ.Cells(4,6).Font.Italic = $true
 $wsRQ.Cells(4,6).Font.Size = 9
 
-for ($r = 6; $r -le 505; $r++) {
-    for ($col = 1; $col -le 6; $col++) {
-        $wsRQ.Cells($r, $col).Interior.Color = 0xE0FFE0
-    }
-    $wsRQ.Cells($r, 2).NumberFormat = "0.0000"
-    $wsRQ.Cells($r, 4).NumberFormat = "@"
-    $wsRQ.Cells($r, 5).NumberFormat = "@"
-    if (($r - 6) % 2 -eq 1) {
-        for ($cc = 1; $cc -le 6; $cc++) {
-            $wsRQ.Cells($r, $cc).Interior.Color = 0xF0FFF0
-        }
-    }
+$wsRQ.Range("A6:F505").Interior.Color = 0xE0FFE0
+$wsRQ.Range("B6:B505").NumberFormat = "0.0000"
+$wsRQ.Range("D6:D505").NumberFormat = "@"
+$wsRQ.Range("E6:E505").NumberFormat = "@"
+for ($r = 7; $r -le 505; $r += 2) {
+    $wsRQ.Range("A${r}:F${r}").Interior.Color = 0xF0FFF0
 }
 
 # ===== ONGLET GROUPES =====
