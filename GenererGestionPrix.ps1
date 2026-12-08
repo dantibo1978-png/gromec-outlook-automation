@@ -308,8 +308,8 @@ $wsRQ.Columns("B:B").ColumnWidth = 18
 $wsRQ.Columns("C:C").ColumnWidth = 10
 $wsRQ.Columns("D:D").ColumnWidth = 14
 $wsRQ.Columns("E:E").ColumnWidth = 10
-$wsRQ.Columns("F:F").ColumnWidth = 14
-$wsRQ.Columns("G:G").ColumnWidth = 14
+$wsRQ.Columns("F:F").ColumnWidth = 20
+$wsRQ.Columns("G:G").ColumnWidth = 20
 $wsRQ.Columns("H:H").ColumnWidth = 10
 
 $wsRQ.Cells(4,5).Value2 = "$ par defaut"
