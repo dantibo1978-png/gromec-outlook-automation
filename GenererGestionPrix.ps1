@@ -810,73 +810,28 @@ Public Sub AppliquerImportFinition()
     Dim cntOK As Long: cntOK = 0
     Dim sql As String
     Dim rs As Object: Set rs = co.GetBusinessObject(300)
-    Dim batchSize As Long: batchSize = 50
 
-    ' Traiter par liste (colonne) pour regrouper les UPDATE
-    For c = 1 To nbCol
-        ' Collecter tous les articles pour cette liste
-        Dim itemBatch() As String, valBatch() As String, nbBatch As Long: nbBatch = 0
-        For r = 8 To 7 + nbItems
+    For r = 8 To 7 + nbItems
+        Dim itemCode As String: itemCode = Replace(CStr(wsFI.Cells(r, 1).Value), "'", "''")
+        For c = 1 To nbCol
             Dim cellVal As Variant: cellVal = wsFI.Cells(r, colIdx(c)).Value
             If cellVal <> "" Then
-                nbBatch = nbBatch + 1
-                ReDim Preserve itemBatch(1 To nbBatch)
-                ReDim Preserve valBatch(1 To nbBatch)
-                itemBatch(nbBatch) = Replace(CStr(wsFI.Cells(r, 1).Value), "'", "''")
-                valBatch(nbBatch) = Replace(CStr(cellVal), ",", ".")
+                Dim valStr As String: valStr = Replace(CStr(cellVal), ",", ".")
+                If baseNum(c) = 0 Then
+                    sql = "UPDATE ""ITM1"" SET ""Price"" = " & valStr & _
+                          " WHERE ""PriceList"" = " & lstNum(c) & " AND ""ItemCode"" = '" & itemCode & "'"
+                Else
+                    sql = "UPDATE ""ITM1"" AS T0 SET ""BasePLNum"" = " & baseNum(c) & _
+                          ", ""Factor"" = " & valStr & _
+                          ", ""Price"" = (SELECT T1.""Price"" FROM ""ITM1"" T1 WHERE T1.""ItemCode"" = T0.""ItemCode"" AND T1.""PriceList"" = " & baseNum(c) & ") * " & valStr & _
+                          " WHERE ""PriceList"" = " & lstNum(c) & " AND ""ItemCode"" = '" & itemCode & "'"
+                End If
+                CallByName rs, "DoQuery", VbMethod, sql
+                cntOK = cntOK + 1
+                If cntOK Mod 50 = 0 Then Application.StatusBar = "Import Finition " & cntOK & "/" & totalOps & "..."
             End If
-        Next r
-
-        If nbBatch = 0 Then GoTo NextCol
-
-        If baseNum(c) = 0 Then
-            ' Prix net: batch UPDATE avec CASE
-            Dim b As Long
-            For b = 1 To nbBatch Step batchSize
-                Dim endB As Long: endB = b + batchSize - 1
-                If endB > nbBatch Then endB = nbBatch
-                sql = "UPDATE ""ITM1"" SET ""Price"" = CASE "
-                Dim inList As String: inList = ""
-                Dim k As Long
-                For k = b To endB
-                    sql = sql & "WHEN ""ItemCode"" = '" & itemBatch(k) & "' THEN " & valBatch(k) & " "
-                    If inList <> "" Then inList = inList & ","
-                    inList = inList & "'" & itemBatch(k) & "'"
-                Next k
-                sql = sql & "ELSE ""Price"" END WHERE ""PriceList"" = " & lstNum(c) & " AND ""ItemCode"" IN (" & inList & ")"
-                CallByName rs, "DoQuery", VbMethod, sql
-                cntOK = cntOK + (endB - b + 1)
-                Application.StatusBar = "Import Finition " & cntOK & "/" & totalOps & " (L" & lstNum(c) & ")..."
-            Next b
-            WriteLog "FINITION PRIX: L" & lstNum(c) & " - " & nbBatch & " articles"
-        Else
-            ' Facteur: batch UPDATE avec CASE pour Factor, recalcul Price
-            Dim b2 As Long
-            For b2 = 1 To nbBatch Step batchSize
-                Dim endB2 As Long: endB2 = b2 + batchSize - 1
-                If endB2 > nbBatch Then endB2 = nbBatch
-                sql = "UPDATE ""ITM1"" AS T0 SET ""BasePLNum"" = " & baseNum(c) & ", ""Factor"" = CASE "
-                Dim inList2 As String: inList2 = ""
-                Dim k2 As Long
-                For k2 = b2 To endB2
-                    sql = sql & "WHEN T0.""ItemCode"" = '" & itemBatch(k2) & "' THEN " & valBatch(k2) & " "
-                    If inList2 <> "" Then inList2 = inList2 & ","
-                    inList2 = inList2 & "'" & itemBatch(k2) & "'"
-                Next k2
-                sql = sql & "ELSE ""Factor"" END, ""Price"" = CASE "
-                For k2 = b2 To endB2
-                    sql = sql & "WHEN T0.""ItemCode"" = '" & itemBatch(k2) & "' THEN " & _
-                          "(SELECT T1.""Price"" FROM ""ITM1"" T1 WHERE T1.""ItemCode"" = T0.""ItemCode"" AND T1.""PriceList"" = " & baseNum(c) & ") * " & valBatch(k2) & " "
-                Next k2
-                sql = sql & "ELSE ""Price"" END WHERE ""PriceList"" = " & lstNum(c) & " AND T0.""ItemCode"" IN (" & inList2 & ")"
-                CallByName rs, "DoQuery", VbMethod, sql
-                cntOK = cntOK + (endB2 - b2 + 1)
-                Application.StatusBar = "Import Finition " & cntOK & "/" & totalOps & " (L" & lstNum(c) & ")..."
-            Next b2
-            WriteLog "FINITION FACTEUR: L" & lstNum(c) & " base=" & baseNum(c) & " - " & nbBatch & " articles"
-        End If
-NextCol:
-    Next c
+        Next c
+    Next r
     Set rs = Nothing
 
     WriteLog "IMPORT FINITION TERMINE: " & cntOK & " operations (" & nbItems & " articles)"
