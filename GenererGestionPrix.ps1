@@ -829,6 +829,10 @@ Public Sub AppliquerImportFinition()
                 CallByName rs, "DoQuery", VbMethod, sql
                 cntOK = cntOK + 1
                 If cntOK Mod 50 = 0 Then Application.StatusBar = "Import Finition " & cntOK & "/" & totalOps & "..."
+                If cntOK Mod 300 = 0 Then
+                    Set rs = Nothing
+                    Set rs = co.GetBusinessObject(300)
+                End If
             End If
         Next c
     Next r
