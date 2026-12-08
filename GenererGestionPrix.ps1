@@ -1003,17 +1003,18 @@ Public Sub AppliquerPrixSpeciaux()
             Set rsI = Nothing
         End If
 
-        ' 2) SPP1 lines - check if exists for this date range
+        ' 2) SPP1 - check overlap: existing line where dates cross with new range
         Dim rsChk2 As Object: Set rsChk2 = RunQuery(co, _
             "SELECT COUNT(*) AS ""CNT"" FROM ""SPP1"" WHERE ""ItemCode"" = '" & cItem & "' AND ""CardCode"" = '" & cCard & _
-            "' AND ""ListNum"" = " & listes(g) & " AND ""FromDate"" = '" & dateDe(g) & "'")
+            "' AND ""ListNum"" = " & listes(g) & " AND ""FromDate"" <= '" & dateA(g) & "' AND ""ToDate"" >= '" & dateDe(g) & "'")
         Dim cnt2 As Long: cnt2 = CLng(GF(rsChk2, "CNT"))
         Set rsChk2 = Nothing
 
         If cnt2 > 0 Then
-            sql = "UPDATE ""SPP1"" SET ""Price"" = " & prix(g) & ", ""Currency"" = '" & devises(g) & "', ""ToDate"" = '" & dateA(g) & _
+            sql = "UPDATE ""SPP1"" SET ""Price"" = " & prix(g) & ", ""Currency"" = '" & devises(g) & _
+                  "', ""FromDate"" = '" & dateDe(g) & "', ""ToDate"" = '" & dateA(g) & _
                   "', ""AutoUpdt"" = 'N' WHERE ""ItemCode"" = '" & cItem & "' AND ""CardCode"" = '" & cCard & _
-                  "' AND ""ListNum"" = " & listes(g) & " AND ""FromDate"" = '" & dateDe(g) & "'"
+                  "' AND ""ListNum"" = " & listes(g) & " AND ""FromDate"" <= '" & dateA(g) & "' AND ""ToDate"" >= '" & dateDe(g) & "'"
         Else
             Dim rsLN As Object: Set rsLN = RunQuery(co, _
                 "SELECT IFNULL(MAX(""LINENUM""), -1) + 1 AS ""NXT"" FROM ""SPP1"" WHERE ""ItemCode"" = '" & cItem & "' AND ""CardCode"" = '" & cCard & "'")
@@ -1151,17 +1152,18 @@ Public Sub AppliquerRemiseQte()
             Set rsI = Nothing
         End If
 
-        ' 2) SPP1 lines - check if exists for this date range
+        ' 2) SPP1 - check overlap: existing line where dates cross with new range
         Dim rsChk2 As Object: Set rsChk2 = RunQuery(co, _
             "SELECT COUNT(*) AS ""CNT"" FROM ""SPP1"" WHERE ""ItemCode"" = '" & cItem & "' AND ""CardCode"" = '" & cCard & _
-            "' AND ""ListNum"" = " & listes(g) & " AND ""FromDate"" = '" & dateDe(g) & "'")
+            "' AND ""ListNum"" = " & listes(g) & " AND ""FromDate"" <= '" & dateA(g) & "' AND ""ToDate"" >= '" & dateDe(g) & "'")
         Dim cnt2 As Long: cnt2 = CLng(GF(rsChk2, "CNT"))
         Set rsChk2 = Nothing
 
         If cnt2 > 0 Then
-            sql = "UPDATE ""SPP1"" SET ""Price"" = " & prix(g) & ", ""Currency"" = '" & devises(g) & "', ""ToDate"" = '" & dateA(g) & _
+            sql = "UPDATE ""SPP1"" SET ""Price"" = " & prix(g) & ", ""Currency"" = '" & devises(g) & _
+                  "', ""FromDate"" = '" & dateDe(g) & "', ""ToDate"" = '" & dateA(g) & _
                   "', ""AutoUpdt"" = 'N' WHERE ""ItemCode"" = '" & cItem & "' AND ""CardCode"" = '" & cCard & _
-                  "' AND ""ListNum"" = " & listes(g) & " AND ""FromDate"" = '" & dateDe(g) & "'"
+                  "' AND ""ListNum"" = " & listes(g) & " AND ""FromDate"" <= '" & dateA(g) & "' AND ""ToDate"" >= '" & dateDe(g) & "'"
         Else
             Dim rsLN As Object: Set rsLN = RunQuery(co, _
                 "SELECT IFNULL(MAX(""LINENUM""), -1) + 1 AS ""NXT"" FROM ""SPP1"" WHERE ""ItemCode"" = '" & cItem & "' AND ""CardCode"" = '" & cCard & "'")
