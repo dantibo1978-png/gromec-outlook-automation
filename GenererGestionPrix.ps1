@@ -806,10 +806,11 @@ Public Sub AppliquerImportFinition()
     Dim co As Object: Set co = ConnectSAP()
     If co Is Nothing Then Exit Sub
 
-    On Error GoTo ErrFI
     Dim cntOK As Long: cntOK = 0
+    Dim cntErr As Long: cntErr = 0
     Dim sql As String
     Dim rs As Object: Set rs = co.GetBusinessObject(300)
+    Dim qCount As Long: qCount = 0
 
     For r = 8 To 7 + nbItems
         Dim itemCode As String: itemCode = Replace(CStr(wsFI.Cells(r, 1).Value), "'", "''")
@@ -826,11 +827,30 @@ Public Sub AppliquerImportFinition()
                           ", ""Price"" = (SELECT T1.""Price"" FROM ""ITM1"" T1 WHERE T1.""ItemCode"" = T0.""ItemCode"" AND T1.""PriceList"" = " & baseNum(c) & ") * " & valStr & _
                           " WHERE ""PriceList"" = " & lstNum(c) & " AND ""ItemCode"" = '" & itemCode & "'"
                 End If
+                On Error Resume Next
                 CallByName rs, "DoQuery", VbMethod, sql
-                cntOK = cntOK + 1
-                If cntOK Mod 50 = 0 Then Application.StatusBar = "Import Finition " & cntOK & "/" & totalOps & "..."
-                If cntOK Mod 300 = 0 Then
+                If Err.Number <> 0 Then
+                    Err.Clear
                     Set rs = Nothing
+                    Set rs = co.GetBusinessObject(300)
+                    CallByName rs, "DoQuery", VbMethod, sql
+                    If Err.Number <> 0 Then
+                        cntErr = cntErr + 1
+                        WriteLog "FINITION ERR: " & itemCode & " L" & lstNum(c) & " - " & Err.Description
+                        Err.Clear
+                    Else
+                        cntOK = cntOK + 1
+                    End If
+                Else
+                    cntOK = cntOK + 1
+                End If
+                On Error GoTo ErrFI
+                qCount = qCount + 1
+                If qCount Mod 50 = 0 Then Application.StatusBar = "Import Finition " & (cntOK + cntErr) & "/" & totalOps & "..."
+                If qCount Mod 300 = 0 Then
+                    Set rs = Nothing
+                    co.Disconnect: Set co = Nothing
+                    Set co = ConnectSAP()
                     Set rs = co.GetBusinessObject(300)
                 End If
             End If
@@ -838,9 +858,13 @@ Public Sub AppliquerImportFinition()
     Next r
     Set rs = Nothing
 
-    WriteLog "IMPORT FINITION TERMINE: " & cntOK & " operations (" & nbItems & " articles)"
-    MsgBox "Termine! " & cntOK & " operations sur " & nbItems & " articles.", vbInformation
-    Application.StatusBar = "Termine - " & cntOK & " operations"
+    WriteLog "IMPORT FINITION TERMINE: " & cntOK & " OK, " & cntErr & " erreurs (" & nbItems & " articles)"
+    If cntErr > 0 Then
+        MsgBox "Termine! " & cntOK & " OK, " & cntErr & " erreurs sur " & nbItems & " articles." & vbCrLf & "Voir le log pour details.", vbExclamation
+    Else
+        MsgBox "Termine! " & cntOK & " operations sur " & nbItems & " articles.", vbInformation
+    End If
+    Application.StatusBar = "Termine - " & cntOK & " OK, " & cntErr & " erreurs"
     GoTo CleanFI
 ErrFI:
     WriteLog "IMPORT FINITION ERREUR: " & Err.Description
