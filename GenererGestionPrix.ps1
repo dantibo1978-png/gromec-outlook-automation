@@ -1187,21 +1187,42 @@ Public Sub ToutEffacer()
     Application.ScreenUpdating = False
 
     Dim ws As Worksheet
+    Dim rr As Long
     Set ws = ThisWorkbook.Sheets("Facteurs")
     ws.Range("A6:A505").ClearContents
     ws.Range("C6:E505").ClearContents
+    ws.Range("A6:E505").Interior.Color = &HE0FFFF
+    For rr = 7 To 505 Step 2
+        ws.Range("A" & rr & ":E" & rr).Interior.Color = &HFFF8F0
+    Next rr
 
     Set ws = ThisWorkbook.Sheets("Prix Net")
     ws.Range("A6:C505").ClearContents
+    ws.Range("A6:C505").Interior.Color = &HE0FFFF
+    For rr = 7 To 505 Step 2
+        ws.Range("A" & rr & ":C" & rr).Interior.Color = &HFFF8F0
+    Next rr
 
     Set ws = ThisWorkbook.Sheets("Import Finition")
     ws.Range("A8:L2007").ClearContents
+    ws.Range("A8:L2007").Interior.Color = &HE0FFFF
+    For rr = 9 To 2007 Step 2
+        ws.Range("A" & rr & ":L" & rr).Interior.Color = &HFFF8F0
+    Next rr
 
     Set ws = ThisWorkbook.Sheets("Prix Speciaux")
     ws.Range("A6:G505").ClearContents
+    ws.Range("A6:G505").Interior.Color = &HE0FFFF
+    For rr = 7 To 505 Step 2
+        ws.Range("A" & rr & ":G" & rr).Interior.Color = &HFFF8F0
+    Next rr
 
     Set ws = ThisWorkbook.Sheets("Remise Qte")
     ws.Range("A6:F505").ClearContents
+    ws.Range("A6:F505").Interior.Color = &HE0FFE0
+    For rr = 7 To 505 Step 2
+        ws.Range("A" & rr & ":F" & rr).Interior.Color = &HF0FFF0
+    Next rr
 
     Application.ScreenUpdating = True
     MsgBox "Toutes les donnees ont ete effacees!", vbInformation
