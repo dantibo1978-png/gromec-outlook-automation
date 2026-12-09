@@ -817,7 +817,10 @@ Public Sub AppliquerImportFinition()
         For c = 1 To nbCol
             Dim cellVal As Variant: cellVal = wsFI.Cells(r, colIdx(c)).Value
             If cellVal <> "" Then
-                Dim valStr As String: valStr = Replace(CStr(cellVal), ",", ".")
+                Dim valStr As String: valStr = CStr(cellVal)
+                valStr = Replace(valStr, "$", "")
+                valStr = Replace(valStr, " ", "")
+                valStr = Replace(valStr, ",", "")
                 If baseNum(c) = 0 Then
                     sql = "UPDATE ""ITM1"" SET ""Price"" = " & valStr & _
                           " WHERE ""PriceList"" = " & lstNum(c) & " AND ""ItemCode"" = '" & itemCode & "'"
