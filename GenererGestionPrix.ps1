@@ -707,6 +707,7 @@ Public Sub AppliquerPrixNet()
         Application.StatusBar = "Prix net " & g & "/" & nbOps & " - " & codes(g) & " Liste " & listes(g) & "..."
         Dim sql As String
         sql = "UPDATE ""ITM1"" SET ""Price"" = " & Replace(prix(g), ",", ".") & _
+              ", ""BasePLNum"" = " & listes(g) & ", ""Factor"" = 1" & _
               " WHERE ""PriceList"" = " & listes(g) & _
               " AND ""ItemCode"" = '" & Replace(codes(g), "'", "''") & "'"
         Dim rsUpd As Object
@@ -823,6 +824,7 @@ Public Sub AppliquerImportFinition()
                 valStr = Replace(valStr, ",", "")
                 If baseNum(c) = 0 Then
                     sql = "UPDATE ""ITM1"" SET ""Price"" = " & valStr & _
+                          ", ""BasePLNum"" = " & lstNum(c) & ", ""Factor"" = 1" & _
                           " WHERE ""PriceList"" = " & lstNum(c) & " AND ""ItemCode"" = '" & itemCode & "'"
                 Else
                     sql = "UPDATE ""ITM1"" AS T0 SET ""BasePLNum"" = " & baseNum(c) & _
