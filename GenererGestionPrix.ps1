@@ -1383,18 +1383,36 @@ Private Sub HighlightLinkedLists()
         Dim lv As Variant: lv = ws.Cells(4, c).Value
         If lv <> "" And IsNumeric(lv) Then usedLists(CLng(lv)) = True
     Next c
+    Dim baseMap As Object: Set baseMap = CreateObject("Scripting.Dictionary")
     Dim r As Long
     For r = 8 To lr
+        Dim ln As Variant: ln = ws.Cells(r, 14).Value
+        Dim bn As Variant: bn = ws.Cells(r, 16).Value
+        If ln <> "" And IsNumeric(ln) And bn <> "" And IsNumeric(bn) Then
+            baseMap(CLng(ln)) = CLng(bn)
+        End If
+    Next r
+    Dim linked As Object: Set linked = CreateObject("Scripting.Dictionary")
+    Dim k As Variant
+    For Each k In baseMap.Keys
+        Dim cur As Long: cur = CLng(k)
+        Dim depth As Long: depth = 0
+        Do While baseMap.Exists(cur) And depth < 20
+            If usedLists.Exists(CLng(baseMap(cur))) Then
+                linked(CLng(k)) = True
+                Exit Do
+            End If
+            cur = CLng(baseMap(cur))
+            depth = depth + 1
+        Loop
+    Next k
+    For r = 8 To lr
         Dim listNum As Variant: listNum = ws.Cells(r, 14).Value
-        Dim baseNum As Variant: baseNum = ws.Cells(r, 16).Value
-        If listNum <> "" Then
+        If listNum <> "" And IsNumeric(listNum) Then
             If usedLists.Exists(CLng(listNum)) Then
                 ws.Range("N" & r & ":Q" & r).Interior.Color = RGB(173, 216, 230)
-            End If
-            If IsNumeric(baseNum) And baseNum <> "" Then
-                If usedLists.Exists(CLng(baseNum)) Then
-                    ws.Range("P" & r).Interior.Color = RGB(144, 238, 144)
-                End If
+            ElseIf linked.Exists(CLng(listNum)) Then
+                ws.Range("N" & r & ":Q" & r).Interior.Color = RGB(220, 240, 255)
             End If
         End If
     Next r
