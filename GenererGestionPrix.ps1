@@ -611,36 +611,84 @@ Public Sub AppliquerFacteurs()
     End If
 
     Dim cntOK As Long: cntOK = 0
+    Dim errList As String: errList = ""
+    Dim totalDone As Long: totalDone = 0
 
     For g = 1 To nbOps
-        Application.StatusBar = "Operation " & g & "/" & nbOps & " - Fam " & ops(1, g) & " (SAP " & ops(5, g) & ") Liste " & ops(2, g) & "..."
-        Dim factStr As String: factStr = Replace(ops(3, g), ",", ".")
-        Dim sqlDummy As String
-        sqlDummy = "UPDATE ""ITM1"" SET ""BasePLNum"" = 1, ""Factor"" = 1" & _
-                   " WHERE ""PriceList"" = " & ops(2, g) & _
-                   " AND ""ItemCode"" IN (SELECT ""ItemCode"" FROM ""OITM"" WHERE ""ItmsGrpCod"" = " & ops(5, g) & _
-                   " AND LEFT(""ItemCode"",2) NOT IN ('PT','PR','TA','TB','TC','TD'))"
-        Dim rsDummy As Object: Set rsDummy = co.GetBusinessObject(300)
-        CallByName rsDummy, "DoQuery", VbMethod, sqlDummy
-        Set rsDummy = Nothing
+        Application.StatusBar = "Operation " & g & "/" & nbOps & " - Chargement articles famille " & ops(1, g) & "..."
         Dim sql As String
-        sql = "UPDATE ""ITM1""" & _
-              " SET ""BasePLNum"" = " & ops(4, g) & _
-              ", ""Factor"" = " & factStr & _
-              ", ""Price"" = (SELECT B.""Price"" FROM ""ITM1"" B WHERE B.""ItemCode"" = ""ITM1"".""ItemCode"" AND B.""PriceList"" = " & ops(4, g) & ") * " & factStr & _
-              " WHERE ""PriceList"" = " & ops(2, g) & _
-              " AND ""ItemCode"" IN (SELECT ""ItemCode"" FROM ""OITM"" WHERE ""ItmsGrpCod"" = " & ops(5, g) & _
-              " AND LEFT(""ItemCode"",2) NOT IN ('PT','PR','TA','TB','TC','TD'))"
-        Dim rsUpd As Object: Set rsUpd = co.GetBusinessObject(300)
-        CallByName rsUpd, "DoQuery", VbMethod, sql
-        Set rsUpd = Nothing
-        WriteLog "FACTEUR: Fam " & ops(1, g) & " (SAP " & ops(5, g) & ") -> Liste " & ops(2, g) & " base=" & ops(4, g) & " facteur=" & ops(3, g)
-        cntOK = cntOK + 1
+        sql = "SELECT ""ItemCode"" FROM ""OITM"" WHERE ""ItmsGrpCod"" = " & ops(5, g) & _
+              " AND LEFT(""ItemCode"",2) NOT IN ('PT','PR','TA','TB','TC','TD')"
+        Dim rsQ As Object: Set rsQ = co.GetBusinessObject(300)
+        CallByName rsQ, "DoQuery", VbMethod, sql
+
+        Dim artCodes() As String, nbArt As Long: nbArt = 0
+        Do While CLng(CallByName(rsQ, "EoF", VbGet)) = 0
+            nbArt = nbArt + 1
+            ReDim Preserve artCodes(1 To nbArt)
+            Dim flds As Object: Set flds = CallByName(rsQ, "Fields", VbGet)
+            Dim fld0 As Object: Set fld0 = CallByName(flds, "Item", VbGet, CLng(0))
+            artCodes(nbArt) = CStr(CallByName(fld0, "Value", VbGet))
+            Set fld0 = Nothing: Set flds = Nothing
+            CallByName rsQ, "MoveNext", VbMethod
+        Loop
+        Set rsQ = Nothing
+
+        Dim targetList As Long: targetList = CLng(ops(2, g))
+        Dim baseList As Long: baseList = CLng(ops(4, g))
+        Dim factVal As Double: factVal = CDbl(Replace(ops(3, g), ",", "."))
+
+        Dim a As Long
+        For a = 1 To nbArt
+            totalDone = totalDone + 1
+            If totalDone Mod 10 = 0 Then
+                Application.StatusBar = "DI API " & totalDone & " - Fam " & ops(1, g) & " article " & a & "/" & nbArt & " (" & artCodes(a) & ")"
+                DoEvents
+            End If
+            Dim oItm As Object: Set oItm = co.GetBusinessObject(4)
+            If oItm.GetByKey(artCodes(a)) Then
+                Dim pl As Long
+                Dim plOK As Boolean: plOK = False
+                For pl = 0 To 99
+                    Dim oPL As Object: Set oPL = CallByName(oItm, "PriceList", VbGet)
+                    CallByName oPL, "SetCurrentLine", VbMethod, pl
+                    If CLng(CallByName(oPL, "PriceList", VbGet)) = targetList Then
+                        CallByName oPL, "BasePriceList", VbLet, baseList
+                        CallByName oPL, "Factor", VbLet, factVal
+                        plOK = True
+                        Exit For
+                    End If
+                    Set oPL = Nothing
+                Next pl
+                If plOK Then
+                    Dim retU As Long: retU = oItm.Update()
+                    If retU = 0 Then
+                        cntOK = cntOK + 1
+                    Else
+                        Dim de As String: de = co.GetLastErrorDescription()
+                        WriteLog "FACTEUR ERR: " & artCodes(a) & " L" & targetList & ": " & de
+                        errList = errList & artCodes(a) & " L" & targetList & ": " & de & vbCrLf
+                    End If
+                Else
+                    WriteLog "FACTEUR ERR: Liste " & targetList & " introuvable pour " & artCodes(a)
+                    errList = errList & artCodes(a) & ": liste " & targetList & " introuvable" & vbCrLf
+                End If
+            Else
+                WriteLog "FACTEUR ERR: Article " & artCodes(a) & " introuvable"
+                errList = errList & artCodes(a) & ": article introuvable" & vbCrLf
+            End If
+            Set oItm = Nothing
+        Next a
+
+        WriteLog "FACTEUR: Fam " & ops(1, g) & " (SAP " & ops(5, g) & ") -> Liste " & ops(2, g) & " base=" & ops(4, g) & " facteur=" & ops(3, g) & " (" & nbArt & " articles)"
     Next g
 
-    WriteLog "FACTEUR TERMINE: " & cntOK & " operations executees"
-    MsgBox "Termine! " & cntOK & " operations executees.", vbInformation
-    Application.StatusBar = "Termine - " & cntOK & " operations executees"
+    Dim endMsg As String
+    endMsg = "Termine! " & cntOK & "/" & totalDone & " articles mis a jour."
+    If errList <> "" Then endMsg = endMsg & vbCrLf & vbCrLf & "ERREURS:" & vbCrLf & errList
+    WriteLog "FACTEUR TERMINE: " & cntOK & "/" & totalDone
+    MsgBox endMsg, IIf(errList = "", vbInformation, vbExclamation)
+    Application.StatusBar = "Termine - " & cntOK & "/" & totalDone & " articles"
     GoTo CleanApp
 
 ErrApp:
@@ -838,30 +886,33 @@ Public Sub AppliquerImportFinition()
                           ", ""BasePLNum"" = " & lstNum(c) & ", ""Factor"" = 1" & _
                           " WHERE ""PriceList"" = " & lstNum(c) & " AND ""ItemCode"" = '" & itemCode & "'"
                 Else
-                    Dim sqlDummy As String
-                    sqlDummy = "UPDATE ""ITM1"" SET ""BasePLNum"" = 1, ""Factor"" = 1" & _
-                               " WHERE ""PriceList"" = " & lstNum(c) & " AND ""ItemCode"" = '" & itemCode & "'"
-                    On Error Resume Next
-                    CallByName rs, "DoQuery", VbMethod, sqlDummy
-                    If Err.Number <> 0 Then
-                        Err.Clear
-                        Set rs = Nothing
-                        Set rs = co.GetBusinessObject(300)
-                        CallByName rs, "DoQuery", VbMethod, sqlDummy
-                        Err.Clear
+                    Dim factVal As Double: factVal = CDbl(valStr)
+                    Dim oItm As Object: Set oItm = co.GetBusinessObject(4)
+                    Dim diOK As Boolean: diOK = False
+                    If oItm.GetByKey(Replace(itemCode, "''", "'")) Then
+                        Dim pl As Long
+                        For pl = 0 To 99
+                            Dim oPL As Object: Set oPL = CallByName(oItm, "PriceList", VbGet)
+                            CallByName oPL, "SetCurrentLine", VbMethod, pl
+                            If CLng(CallByName(oPL, "PriceList", VbGet)) = lstNum(c) Then
+                                CallByName oPL, "BasePriceList", VbLet, baseNum(c)
+                                CallByName oPL, "Factor", VbLet, factVal
+                                Dim retU As Long: retU = oItm.Update()
+                                If retU = 0 Then
+                                    diOK = True
+                                Else
+                                    WriteLog "FINITION ERR: " & itemCode & " L" & lstNum(c) & " DI: " & co.GetLastErrorDescription()
+                                End If
+                                Exit For
+                            End If
+                            Set oPL = Nothing
+                        Next pl
+                    Else
+                        WriteLog "FINITION ERR: " & itemCode & " GetByKey echoue"
                     End If
-                    On Error GoTo ErrFI
-                    qCount = qCount + 1
-                    If qCount Mod 300 = 0 Then
-                        Set rs = Nothing
-                        co.Disconnect: Set co = Nothing
-                        Set co = ConnectSAP()
-                        Set rs = co.GetBusinessObject(300)
-                    End If
-                    sql = "UPDATE ""ITM1"" SET ""BasePLNum"" = " & baseNum(c) & _
-                          ", ""Factor"" = " & valStr & _
-                          ", ""Price"" = (SELECT ""Price"" FROM ""ITM1"" WHERE ""ItemCode"" = '" & itemCode & "' AND ""PriceList"" = " & baseNum(c) & ") * " & valStr & _
-                          " WHERE ""PriceList"" = " & lstNum(c) & " AND ""ItemCode"" = '" & itemCode & "'"
+                    Set oItm = Nothing
+                    If diOK Then cntOK = cntOK + 1 Else cntErr = cntErr + 1
+                    GoTo NextOp
                 End If
                 On Error Resume Next
                 CallByName rs, "DoQuery", VbMethod, sql
@@ -881,6 +932,7 @@ Public Sub AppliquerImportFinition()
                     cntOK = cntOK + 1
                 End If
                 On Error GoTo ErrFI
+NextOp:
                 qCount = qCount + 1
                 If qCount Mod 50 = 0 Then Application.StatusBar = "Import Finition " & (cntOK + cntErr) & "/" & totalOps & "..."
                 If qCount Mod 300 = 0 Then
