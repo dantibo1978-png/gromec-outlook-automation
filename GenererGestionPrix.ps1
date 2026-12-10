@@ -616,10 +616,10 @@ Public Sub AppliquerFacteurs()
         Application.StatusBar = "Operation " & g & "/" & nbOps & " - Fam " & ops(1, g) & " (SAP " & ops(5, g) & ") Liste " & ops(2, g) & "..."
         Dim factStr As String: factStr = Replace(ops(3, g), ",", ".")
         Dim sql As String
-        sql = "UPDATE ""ITM1"" AS T0" & _
+        sql = "UPDATE ""ITM1""" & _
               " SET ""BasePLNum"" = " & ops(4, g) & _
               ", ""Factor"" = " & factStr & _
-              ", ""Price"" = (SELECT T1.""Price"" FROM ""ITM1"" T1 WHERE T1.""ItemCode"" = T0.""ItemCode"" AND T1.""PriceList"" = " & ops(4, g) & ") * " & factStr & _
+              ", ""Price"" = (SELECT B.""Price"" FROM ""ITM1"" B WHERE B.""ItemCode"" = ""ITM1"".""ItemCode"" AND B.""PriceList"" = " & ops(4, g) & ") * " & factStr & _
               " WHERE ""PriceList"" = " & ops(2, g) & _
               " AND ""ItemCode"" IN (SELECT ""ItemCode"" FROM ""OITM"" WHERE ""ItmsGrpCod"" = " & ops(5, g) & _
               " AND LEFT(""ItemCode"",2) NOT IN ('PT','PR','TA','TB','TC','TD'))"
@@ -827,9 +827,9 @@ Public Sub AppliquerImportFinition()
                           ", ""BasePLNum"" = " & lstNum(c) & ", ""Factor"" = 1" & _
                           " WHERE ""PriceList"" = " & lstNum(c) & " AND ""ItemCode"" = '" & itemCode & "'"
                 Else
-                    sql = "UPDATE ""ITM1"" AS T0 SET ""BasePLNum"" = " & baseNum(c) & _
+                    sql = "UPDATE ""ITM1"" SET ""BasePLNum"" = " & baseNum(c) & _
                           ", ""Factor"" = " & valStr & _
-                          ", ""Price"" = (SELECT T1.""Price"" FROM ""ITM1"" T1 WHERE T1.""ItemCode"" = T0.""ItemCode"" AND T1.""PriceList"" = " & baseNum(c) & ") * " & valStr & _
+                          ", ""Price"" = (SELECT ""Price"" FROM ""ITM1"" WHERE ""ItemCode"" = '" & itemCode & "' AND ""PriceList"" = " & baseNum(c) & ") * " & valStr & _
                           " WHERE ""PriceList"" = " & lstNum(c) & " AND ""ItemCode"" = '" & itemCode & "'"
                 End If
                 On Error Resume Next
