@@ -743,19 +743,22 @@ Public Sub AppliquerImportFinition()
     Dim nbCol As Long: nbCol = 0
     Dim colIdx() As Long, lstNum() As Long, baseNum() As Long
     Dim c As Long
-    For c = 2 To 20
-        If wsFI.Cells(4, c).Value <> "" Then
+    For c = 2 To 12
+        Dim lv As Variant: lv = wsFI.Cells(4, c).Value
+        If lv <> "" And IsNumeric(lv) Then
             nbCol = nbCol + 1
             ReDim Preserve colIdx(1 To nbCol)
             ReDim Preserve lstNum(1 To nbCol)
             ReDim Preserve baseNum(1 To nbCol)
             colIdx(nbCol) = c
-            lstNum(nbCol) = CLng(wsFI.Cells(4, c).Value)
+            lstNum(nbCol) = CLng(lv)
             Dim bv As Variant: bv = wsFI.Cells(5, c).Value
             If bv = "" Or LCase(CStr(bv)) = "prix net" Then
                 baseNum(nbCol) = 0
-            Else
+            ElseIf IsNumeric(bv) Then
                 baseNum(nbCol) = CLng(bv)
+            Else
+                baseNum(nbCol) = 0
             End If
         End If
     Next c
