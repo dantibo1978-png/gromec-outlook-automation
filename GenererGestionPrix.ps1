@@ -1363,6 +1363,53 @@ try {
     exit 1
 }
 
+# Inject Worksheet_Change into Import Finition sheet code-behind
+$sheetChangeCode = @'
+Private Sub Worksheet_Change(ByVal Target As Range)
+    If Target.CountLarge > 1 Then Exit Sub
+    If Target.Row <> 4 And Target.Row <> 5 Then Exit Sub
+    If Target.Column < 2 Or Target.Column > 12 Then Exit Sub
+    HighlightLinkedLists
+End Sub
+
+Private Sub HighlightLinkedLists()
+    Dim ws As Worksheet: Set ws = Me
+    Dim lr As Long: lr = ws.Cells(ws.Rows.Count, 14).End(xlUp).Row
+    If lr < 8 Then Exit Sub
+    ws.Range("N8:Q" & lr).Interior.Color = RGB(255, 255, 255)
+    Dim usedLists As Object: Set usedLists = CreateObject("Scripting.Dictionary")
+    Dim c As Long
+    For c = 2 To 12
+        Dim lv As Variant: lv = ws.Cells(4, c).Value
+        If lv <> "" And IsNumeric(lv) Then usedLists(CLng(lv)) = True
+    Next c
+    Dim r As Long
+    For r = 8 To lr
+        Dim listNum As Variant: listNum = ws.Cells(r, 14).Value
+        Dim baseNum As Variant: baseNum = ws.Cells(r, 16).Value
+        If listNum <> "" Then
+            If usedLists.Exists(CLng(listNum)) Then
+                ws.Range("N" & r & ":Q" & r).Interior.Color = RGB(173, 216, 230)
+            End If
+            If IsNumeric(baseNum) And baseNum <> "" Then
+                If usedLists.Exists(CLng(baseNum)) Then
+                    ws.Range("P" & r).Interior.Color = RGB(144, 238, 144)
+                End If
+            End If
+        End If
+    Next r
+End Sub
+'@
+
+try {
+    $finiCodeName = $wsFini.CodeName
+    $vbSheet = $wb.VBProject.VBComponents.Item($finiCodeName)
+    $vbSheet.CodeModule.AddFromString($sheetChangeCode)
+    Write-Host "Worksheet_Change injecte dans Import Finition ($finiCodeName)!"
+} catch {
+    Write-Host "Note: Worksheet_Change non injecte: $($_.Exception.Message)"
+}
+
 # Sauvegarder en xlsm
 $wb.SaveAs($xlsmPath, 52)
 Write-Host "Fichier sauvegarde: $xlsmPath"
