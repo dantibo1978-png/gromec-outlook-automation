@@ -637,48 +637,65 @@ Public Sub AppliquerFacteurs()
         Dim targetList As Long: targetList = CLng(ops(2, g))
         Dim baseList As Long: baseList = CLng(ops(4, g))
         Dim factVal As Double: factVal = CDbl(Replace(ops(3, g), ",", "."))
+        Dim fStr As String: fStr = Trim(Str(factVal))
 
-        Dim a As Long
+        Dim a As Long, lot As String, nb As Long
+        Dim rsU As Object: Set rsU = co.GetBusinessObject(300)
+        lot = "": nb = 0
         For a = 1 To nbArt
             totalDone = totalDone + 1
-            If totalDone Mod 10 = 0 Then
-                Application.StatusBar = "DI API " & totalDone & " - Fam " & ops(1, g) & " article " & a & "/" & nbArt & " (" & artCodes(a) & ")"
+            If lot <> "" Then lot = lot & ","
+            lot = lot & "'" & Replace(artCodes(a), "'", "''") & "'"
+            nb = nb + 1
+            If nb = 200 Or a = nbArt Then
+                Application.StatusBar = "Facteurs SQL - Fam " & ops(1, g) & " (" & a & "/" & nbArt & ")"
+                sql = "UPDATE ""ITM1"" SET ""BasePLNum"" = " & baseList & ", ""Factor"" = " & fStr & _
+                      ", ""Price"" = ROUND((SELECT pb.""Price"" FROM ""ITM1"" pb WHERE pb.""ItemCode"" = ""ITM1"".""ItemCode"" AND pb.""PriceList"" = " & baseList & ") * " & fStr & ", 2)" & _
+                      " WHERE ""PriceList"" = " & targetList & " AND ""ItemCode"" IN (" & lot & ")"
+                On Error Resume Next
+                CallByName rsU, "DoQuery", VbMethod, sql
+                If Err.Number <> 0 Then
+                    WriteLog "FACTEUR ERR SQL: Fam " & ops(1, g) & " lot " & a & ": " & Err.Description
+                    errList = errList & "Fam " & ops(1, g) & " lot " & a & ": " & Err.Description & vbCrLf
+                    Err.Clear
+                    Set rsU = Nothing: Set rsU = co.GetBusinessObject(300)
+                Else
+                    cntOK = cntOK + nb
+                End If
+                On Error GoTo ErrApp
+                lot = "": nb = 0
                 DoEvents
             End If
-            Dim oItm As Object: Set oItm = co.GetBusinessObject(4)
-            If oItm.GetByKey(artCodes(a)) Then
-                Dim pl As Long
-                Dim plOK As Boolean: plOK = False
-                For pl = 0 To 99
-                    Dim oPL As Object: Set oPL = CallByName(oItm, "PriceList", VbGet)
-                    CallByName oPL, "SetCurrentLine", VbMethod, pl
-                    If CLng(CallByName(oPL, "PriceList", VbGet)) = targetList Then
-                        CallByName oPL, "BasePriceList", VbLet, baseList
-                        CallByName oPL, "Factor", VbLet, factVal
-                        plOK = True
-                        Exit For
-                    End If
-                    Set oPL = Nothing
-                Next pl
-                If plOK Then
-                    Dim retU As Long: retU = oItm.Update()
-                    If retU = 0 Then
-                        cntOK = cntOK + 1
-                    Else
-                        Dim de As String: de = co.GetLastErrorDescription()
-                        WriteLog "FACTEUR ERR: " & artCodes(a) & " L" & targetList & ": " & de
-                        errList = errList & artCodes(a) & " L" & targetList & ": " & de & vbCrLf
-                    End If
-                Else
-                    WriteLog "FACTEUR ERR: Liste " & targetList & " introuvable pour " & artCodes(a)
-                    errList = errList & artCodes(a) & ": liste " & targetList & " introuvable" & vbCrLf
-                End If
-            Else
-                WriteLog "FACTEUR ERR: Article " & artCodes(a) & " introuvable"
-                errList = errList & artCodes(a) & ": article introuvable" & vbCrLf
-            End If
-            Set oItm = Nothing
         Next a
+        Set rsU = Nothing
+
+        ' Cascade: recalculer les listes liees
+        Dim bSQL As String
+        bSQL = "(CASE WHEN x.""BasePLNum"" = -1 THEN (SELECT o.""LastPurPrc"" FROM ""OITM"" o WHERE o.""ItemCode"" = x.""ItemCode"")" & _
+               " WHEN x.""BasePLNum"" = -2 THEN (SELECT o.""LstEvlPric"" FROM ""OITM"" o WHERE o.""ItemCode"" = x.""ItemCode"")" & _
+               " ELSE (SELECT pb.""Price"" FROM ""ITM1"" pb WHERE pb.""ItemCode"" = x.""ItemCode"" AND pb.""PriceList"" = x.""BasePLNum"") END)"
+        Set rsU = co.GetBusinessObject(300)
+        Dim numVague As Long
+        For numVague = 1 To 5
+            lot = "": nb = 0
+            For a = 1 To nbArt
+                If lot <> "" Then lot = lot & ","
+                lot = lot & "'" & Replace(artCodes(a), "'", "''") & "'"
+                nb = nb + 1
+                If nb = 300 Or a = nbArt Then
+                    On Error Resume Next
+                    CallByName rsU, "DoQuery", VbMethod, _
+                        "UPDATE ""ITM1"" AS x SET ""Price"" = ROUND(" & bSQL & " * x.""Factor"", 2)" & _
+                        " WHERE x.""ItemCode"" IN (" & lot & ") AND x.""Factor"" > 0 AND x.""BasePLNum"" > 0" & _
+                        " AND x.""BasePLNum"" <> x.""PriceList""" & _
+                        " AND x.""Price"" <> ROUND(" & bSQL & " * x.""Factor"", 2)"
+                    If Err.Number <> 0 Then Err.Clear
+                    On Error GoTo ErrApp
+                    lot = "": nb = 0
+                End If
+            Next a
+        Next numVague
+        Set rsU = Nothing
 
         WriteLog "FACTEUR: Fam " & ops(1, g) & " (SAP " & ops(5, g) & ") -> Liste " & ops(2, g) & " base=" & ops(4, g) & " facteur=" & ops(3, g) & " (" & nbArt & " articles)"
     Next g
@@ -872,18 +889,10 @@ Public Sub AppliquerImportFinition()
     Dim rs As Object: Set rs = co.GetBusinessObject(300)
     Dim qCount As Long: qCount = 0
 
-    Dim hasFactor As Boolean: hasFactor = False
-    For c = 1 To nbCol
-        If baseNum(c) > 0 Then hasFactor = True
-    Next c
+    Dim modItems As Object: Set modItems = CreateObject("Scripting.Dictionary")
 
     For r = 8 To 7 + nbItems
         Dim itemCode As String: itemCode = Replace(CStr(wsFI.Cells(r, 1).Value), "'", "''")
-        Dim itemRaw As String: itemRaw = Replace(itemCode, "''", "'")
-        Dim needDI As Boolean: needDI = False
-        Dim diLoaded As Boolean: diLoaded = False
-        Dim oItm As Object
-        Dim diChanged As Long: diChanged = 0
 
         For c = 1 To nbCol
             Dim cellVal As Variant: cellVal = wsFI.Cells(r, colIdx(c)).Value
@@ -896,76 +905,75 @@ Public Sub AppliquerImportFinition()
                     sql = "UPDATE ""ITM1"" SET ""Price"" = " & valStr & _
                           ", ""BasePLNum"" = " & lstNum(c) & ", ""Factor"" = 1" & _
                           " WHERE ""PriceList"" = " & lstNum(c) & " AND ""ItemCode"" = '" & itemCode & "'"
-                    On Error Resume Next
+                Else
+                    Dim factVal As Double: factVal = CDbl(valStr)
+                    sql = "UPDATE ""ITM1"" SET ""BasePLNum"" = " & baseNum(c) & ", ""Factor"" = " & Trim(Str(factVal)) & _
+                          ", ""Price"" = ROUND((SELECT pb.""Price"" FROM ""ITM1"" pb WHERE pb.""ItemCode"" = '" & itemCode & "'" & _
+                          " AND pb.""PriceList"" = " & baseNum(c) & ") * " & Trim(Str(factVal)) & ", 2)" & _
+                          " WHERE ""PriceList"" = " & lstNum(c) & " AND ""ItemCode"" = '" & itemCode & "'"
+                    If Not modItems.Exists(itemCode) Then modItems.Add itemCode, True
+                End If
+                On Error Resume Next
+                CallByName rs, "DoQuery", VbMethod, sql
+                If Err.Number <> 0 Then
+                    Err.Clear
+                    Set rs = Nothing: Set rs = co.GetBusinessObject(300)
                     CallByName rs, "DoQuery", VbMethod, sql
                     If Err.Number <> 0 Then
+                        cntErr = cntErr + 1
+                        WriteLog "FINITION ERR: " & itemCode & " L" & lstNum(c) & " - " & Err.Description
                         Err.Clear
-                        Set rs = Nothing
-                        Set rs = co.GetBusinessObject(300)
-                        CallByName rs, "DoQuery", VbMethod, sql
-                        If Err.Number <> 0 Then
-                            cntErr = cntErr + 1
-                            WriteLog "FINITION ERR: " & itemCode & " L" & lstNum(c) & " - " & Err.Description
-                            Err.Clear
-                        Else
-                            cntOK = cntOK + 1
-                        End If
                     Else
                         cntOK = cntOK + 1
                     End If
-                    On Error GoTo ErrFI
-                    qCount = qCount + 1
-                    If qCount Mod 300 = 0 Then
-                        Set rs = Nothing
-                        co.Disconnect: Set co = Nothing
-                        Set co = ConnectSAP()
-                        Set rs = co.GetBusinessObject(300)
-                    End If
                 Else
-                    If Not diLoaded Then
-                        Set oItm = co.GetBusinessObject(4)
-                        If oItm.GetByKey(itemRaw) Then
-                            diLoaded = True
-                        Else
-                            WriteLog "FINITION ERR: " & itemCode & " GetByKey echoue"
-                            cntErr = cntErr + 1
-                            diLoaded = False
-                        End If
-                    End If
-                    If diLoaded Then
-                        Dim factVal As Double: factVal = CDbl(valStr)
-                        Dim pl As Long
-                        For pl = 0 To 99
-                            Dim oPL As Object: Set oPL = CallByName(oItm, "PriceList", VbGet)
-                            CallByName oPL, "SetCurrentLine", VbMethod, pl
-                            If CLng(CallByName(oPL, "PriceList", VbGet)) = lstNum(c) Then
-                                CallByName oPL, "BasePriceList", VbLet, baseNum(c)
-                                CallByName oPL, "Factor", VbLet, factVal
-                                diChanged = diChanged + 1
-                                Exit For
-                            End If
-                            Set oPL = Nothing
-                        Next pl
-                    Else
-                        cntErr = cntErr + 1
-                    End If
+                    cntOK = cntOK + 1
+                End If
+                On Error GoTo ErrFI
+                qCount = qCount + 1
+                If qCount Mod 300 = 0 Then
+                    Set rs = Nothing
+                    co.Disconnect: Set co = Nothing
+                    Set co = ConnectSAP()
+                    Set rs = co.GetBusinessObject(300)
                 End If
             End If
         Next c
 
-        If diLoaded And diChanged > 0 Then
-            Dim retU As Long: retU = oItm.Update()
-            If retU = 0 Then
-                cntOK = cntOK + diChanged
-            Else
-                cntErr = cntErr + diChanged
-                WriteLog "FINITION ERR: " & itemCode & " DI Update: " & co.GetLastErrorDescription()
-            End If
-        End If
-        If Not oItm Is Nothing Then Set oItm = Nothing
-
         If r Mod 10 = 0 Then Application.StatusBar = "Import Finition " & (cntOK + cntErr) & "/" & totalOps & " (" & r - 7 & "/" & nbItems & " articles)..."
     Next r
+
+    ' --- Cascade: recalculer les listes liees aux listes modifiees ---
+    If modItems.Count > 0 Then
+        Dim bSQL As String
+        bSQL = "(CASE WHEN x.""BasePLNum"" = -1 THEN (SELECT o.""LastPurPrc"" FROM ""OITM"" o WHERE o.""ItemCode"" = x.""ItemCode"")" & _
+               " WHEN x.""BasePLNum"" = -2 THEN (SELECT o.""LstEvlPric"" FROM ""OITM"" o WHERE o.""ItemCode"" = x.""ItemCode"")" & _
+               " ELSE (SELECT pb.""Price"" FROM ""ITM1"" pb WHERE pb.""ItemCode"" = x.""ItemCode"" AND pb.""PriceList"" = x.""BasePLNum"") END)"
+        Dim mk As Variant, lot As String, nb As Long, vi As Long
+        Dim mKeys As Variant: mKeys = modItems.keys
+        Dim numVague As Long
+        For numVague = 1 To 5
+            lot = "": nb = 0
+            For vi = 0 To modItems.Count - 1
+                If lot <> "" Then lot = lot & ","
+                lot = lot & "'" & CStr(mKeys(vi)) & "'"
+                nb = nb + 1
+                If nb = 300 Or vi = modItems.Count - 1 Then
+                    Application.StatusBar = "Cascade vague " & numVague & "..."
+                    On Error Resume Next
+                    CallByName rs, "DoQuery", VbMethod, _
+                        "UPDATE ""ITM1"" AS x SET ""Price"" = ROUND(" & bSQL & " * x.""Factor"", 2)" & _
+                        " WHERE x.""ItemCode"" IN (" & lot & ") AND x.""Factor"" > 0 AND x.""BasePLNum"" > 0" & _
+                        " AND x.""BasePLNum"" <> x.""PriceList""" & _
+                        " AND x.""Price"" <> ROUND(" & bSQL & " * x.""Factor"", 2)"
+                    If Err.Number <> 0 Then Err.Clear
+                    On Error GoTo ErrFI
+                    lot = "": nb = 0
+                End If
+            Next vi
+            DoEvents
+        Next numVague
+    End If
     Set rs = Nothing
 
     WriteLog "IMPORT FINITION TERMINE: " & cntOK & " OK, " & cntErr & " erreurs (" & nbItems & " articles)"
