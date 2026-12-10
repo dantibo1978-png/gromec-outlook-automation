@@ -615,6 +615,14 @@ Public Sub AppliquerFacteurs()
     For g = 1 To nbOps
         Application.StatusBar = "Operation " & g & "/" & nbOps & " - Fam " & ops(1, g) & " (SAP " & ops(5, g) & ") Liste " & ops(2, g) & "..."
         Dim factStr As String: factStr = Replace(ops(3, g), ",", ".")
+        Dim sqlDummy As String
+        sqlDummy = "UPDATE ""ITM1"" SET ""BasePLNum"" = 1, ""Factor"" = 1" & _
+                   " WHERE ""PriceList"" = " & ops(2, g) & _
+                   " AND ""ItemCode"" IN (SELECT ""ItemCode"" FROM ""OITM"" WHERE ""ItmsGrpCod"" = " & ops(5, g) & _
+                   " AND LEFT(""ItemCode"",2) NOT IN ('PT','PR','TA','TB','TC','TD'))"
+        Dim rsDummy As Object: Set rsDummy = co.GetBusinessObject(300)
+        CallByName rsDummy, "DoQuery", VbMethod, sqlDummy
+        Set rsDummy = Nothing
         Dim sql As String
         sql = "UPDATE ""ITM1""" & _
               " SET ""BasePLNum"" = " & ops(4, g) & _
@@ -830,6 +838,26 @@ Public Sub AppliquerImportFinition()
                           ", ""BasePLNum"" = " & lstNum(c) & ", ""Factor"" = 1" & _
                           " WHERE ""PriceList"" = " & lstNum(c) & " AND ""ItemCode"" = '" & itemCode & "'"
                 Else
+                    Dim sqlDummy As String
+                    sqlDummy = "UPDATE ""ITM1"" SET ""BasePLNum"" = 1, ""Factor"" = 1" & _
+                               " WHERE ""PriceList"" = " & lstNum(c) & " AND ""ItemCode"" = '" & itemCode & "'"
+                    On Error Resume Next
+                    CallByName rs, "DoQuery", VbMethod, sqlDummy
+                    If Err.Number <> 0 Then
+                        Err.Clear
+                        Set rs = Nothing
+                        Set rs = co.GetBusinessObject(300)
+                        CallByName rs, "DoQuery", VbMethod, sqlDummy
+                        Err.Clear
+                    End If
+                    On Error GoTo ErrFI
+                    qCount = qCount + 1
+                    If qCount Mod 300 = 0 Then
+                        Set rs = Nothing
+                        co.Disconnect: Set co = Nothing
+                        Set co = ConnectSAP()
+                        Set rs = co.GetBusinessObject(300)
+                    End If
                     sql = "UPDATE ""ITM1"" SET ""BasePLNum"" = " & baseNum(c) & _
                           ", ""Factor"" = " & valStr & _
                           ", ""Price"" = (SELECT ""Price"" FROM ""ITM1"" WHERE ""ItemCode"" = '" & itemCode & "' AND ""PriceList"" = " & baseNum(c) & ") * " & valStr & _
