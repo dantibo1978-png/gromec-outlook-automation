@@ -872,8 +872,19 @@ Public Sub AppliquerImportFinition()
     Dim rs As Object: Set rs = co.GetBusinessObject(300)
     Dim qCount As Long: qCount = 0
 
+    Dim hasFactor As Boolean: hasFactor = False
+    For c = 1 To nbCol
+        If baseNum(c) > 0 Then hasFactor = True
+    Next c
+
     For r = 8 To 7 + nbItems
         Dim itemCode As String: itemCode = Replace(CStr(wsFI.Cells(r, 1).Value), "'", "''")
+        Dim itemRaw As String: itemRaw = Replace(itemCode, "''", "'")
+        Dim needDI As Boolean: needDI = False
+        Dim diLoaded As Boolean: diLoaded = False
+        Dim oItm As Object
+        Dim diChanged As Long: diChanged = 0
+
         For c = 1 To nbCol
             Dim cellVal As Variant: cellVal = wsFI.Cells(r, colIdx(c)).Value
             If cellVal <> "" Then
@@ -885,11 +896,44 @@ Public Sub AppliquerImportFinition()
                     sql = "UPDATE ""ITM1"" SET ""Price"" = " & valStr & _
                           ", ""BasePLNum"" = " & lstNum(c) & ", ""Factor"" = 1" & _
                           " WHERE ""PriceList"" = " & lstNum(c) & " AND ""ItemCode"" = '" & itemCode & "'"
+                    On Error Resume Next
+                    CallByName rs, "DoQuery", VbMethod, sql
+                    If Err.Number <> 0 Then
+                        Err.Clear
+                        Set rs = Nothing
+                        Set rs = co.GetBusinessObject(300)
+                        CallByName rs, "DoQuery", VbMethod, sql
+                        If Err.Number <> 0 Then
+                            cntErr = cntErr + 1
+                            WriteLog "FINITION ERR: " & itemCode & " L" & lstNum(c) & " - " & Err.Description
+                            Err.Clear
+                        Else
+                            cntOK = cntOK + 1
+                        End If
+                    Else
+                        cntOK = cntOK + 1
+                    End If
+                    On Error GoTo ErrFI
+                    qCount = qCount + 1
+                    If qCount Mod 300 = 0 Then
+                        Set rs = Nothing
+                        co.Disconnect: Set co = Nothing
+                        Set co = ConnectSAP()
+                        Set rs = co.GetBusinessObject(300)
+                    End If
                 Else
-                    Dim factVal As Double: factVal = CDbl(valStr)
-                    Dim oItm As Object: Set oItm = co.GetBusinessObject(4)
-                    Dim diOK As Boolean: diOK = False
-                    If oItm.GetByKey(Replace(itemCode, "''", "'")) Then
+                    If Not diLoaded Then
+                        Set oItm = co.GetBusinessObject(4)
+                        If oItm.GetByKey(itemRaw) Then
+                            diLoaded = True
+                        Else
+                            WriteLog "FINITION ERR: " & itemCode & " GetByKey echoue"
+                            cntErr = cntErr + 1
+                            diLoaded = False
+                        End If
+                    End If
+                    If diLoaded Then
+                        Dim factVal As Double: factVal = CDbl(valStr)
                         Dim pl As Long
                         For pl = 0 To 99
                             Dim oPL As Object: Set oPL = CallByName(oItm, "PriceList", VbGet)
@@ -897,52 +941,30 @@ Public Sub AppliquerImportFinition()
                             If CLng(CallByName(oPL, "PriceList", VbGet)) = lstNum(c) Then
                                 CallByName oPL, "BasePriceList", VbLet, baseNum(c)
                                 CallByName oPL, "Factor", VbLet, factVal
-                                Dim retU As Long: retU = oItm.Update()
-                                If retU = 0 Then
-                                    diOK = True
-                                Else
-                                    WriteLog "FINITION ERR: " & itemCode & " L" & lstNum(c) & " DI: " & co.GetLastErrorDescription()
-                                End If
+                                diChanged = diChanged + 1
                                 Exit For
                             End If
                             Set oPL = Nothing
                         Next pl
                     Else
-                        WriteLog "FINITION ERR: " & itemCode & " GetByKey echoue"
-                    End If
-                    Set oItm = Nothing
-                    If diOK Then cntOK = cntOK + 1 Else cntErr = cntErr + 1
-                    GoTo NextOp
-                End If
-                On Error Resume Next
-                CallByName rs, "DoQuery", VbMethod, sql
-                If Err.Number <> 0 Then
-                    Err.Clear
-                    Set rs = Nothing
-                    Set rs = co.GetBusinessObject(300)
-                    CallByName rs, "DoQuery", VbMethod, sql
-                    If Err.Number <> 0 Then
                         cntErr = cntErr + 1
-                        WriteLog "FINITION ERR: " & itemCode & " L" & lstNum(c) & " - " & Err.Description
-                        Err.Clear
-                    Else
-                        cntOK = cntOK + 1
                     End If
-                Else
-                    cntOK = cntOK + 1
-                End If
-                On Error GoTo ErrFI
-NextOp:
-                qCount = qCount + 1
-                If qCount Mod 50 = 0 Then Application.StatusBar = "Import Finition " & (cntOK + cntErr) & "/" & totalOps & "..."
-                If qCount Mod 300 = 0 Then
-                    Set rs = Nothing
-                    co.Disconnect: Set co = Nothing
-                    Set co = ConnectSAP()
-                    Set rs = co.GetBusinessObject(300)
                 End If
             End If
         Next c
+
+        If diLoaded And diChanged > 0 Then
+            Dim retU As Long: retU = oItm.Update()
+            If retU = 0 Then
+                cntOK = cntOK + diChanged
+            Else
+                cntErr = cntErr + diChanged
+                WriteLog "FINITION ERR: " & itemCode & " DI Update: " & co.GetLastErrorDescription()
+            End If
+        End If
+        If Not oItm Is Nothing Then Set oItm = Nothing
+
+        If r Mod 10 = 0 Then Application.StatusBar = "Import Finition " & (cntOK + cntErr) & "/" & totalOps & " (" & r - 7 & "/" & nbItems & " articles)..."
     Next r
     Set rs = Nothing
 
