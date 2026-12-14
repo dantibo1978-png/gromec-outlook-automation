@@ -135,8 +135,21 @@ if ($Config.ClaudeApiKey -and -not $Config.ClaudeApiKeyEncrypted) {
 $ClaudeModel    = $Config.ClaudeModel
 $ClaudeApiUrl   = $Config.ClaudeApiUrl
 $FirebaseUrl    = $Config.FirebaseUrl
+$FirebaseSecret = if ($Config.firebase_secret) { [string]$Config.firebase_secret } else { "" }
 $JoursRecherche = $Config.JoursRechercheEnvoyes
 $SeuilConfiance = $Config.SeuilConfiance
+
+function Invoke-Firebase {
+    param([string]$Uri, [string]$Method = 'Get', [string]$Body, [string]$ContentType, [int]$TimeoutSec = 15)
+    if ($FirebaseSecret) {
+        $sep = if ($Uri -match '\?') { '&' } else { '?' }
+        $Uri = "${Uri}${sep}auth=$FirebaseSecret"
+    }
+    $params = @{ Uri = $Uri; Method = $Method; TimeoutSec = $TimeoutSec }
+    if ($Body) { $params.Body = $Body }
+    if ($ContentType) { $params.ContentType = $ContentType }
+    Invoke-RestMethod @params
+}
 
 # Synchroniser le toggle avec le statut de reponse automatique Outlook (Out of Office)
 # Utilise un flag "pause_oof" pour distinguer une pause OOF d'une pause manuelle
@@ -2142,7 +2155,7 @@ function Test-BCDejaTraitee {
     param([string]$NumeroBC, [string]$SujetNouvel)
     if ([string]::IsNullOrEmpty($NumeroBC)) { return $false }
     try {
-        $historique = Invoke-RestMethod -Uri "$FirebaseUrl/gromec_vba/historique.json?orderBy=%22numeroCommande%22&equalTo=%22$NumeroBC%22" -Method Get -TimeoutSec 10
+        $historique = Invoke-Firebase -Uri "$FirebaseUrl/gromec_vba/historique.json?orderBy=%22numeroCommande%22&equalTo=%22$NumeroBC%22" -Method Get -TimeoutSec 10
         if ($null -ne $historique -and $historique.PSObject.Properties.Count -gt 0) {
             foreach ($cle in $historique.PSObject.Properties.Name) {
                 if ($historique.$cle.statut -eq "OK") {
@@ -2175,7 +2188,7 @@ function Get-LignesConfirmeesAnterieurement {
     $map = @{}
     if ([string]::IsNullOrEmpty($NumeroBC)) { return $map }
     try {
-        $historique = Invoke-RestMethod -Uri "$FirebaseUrl/gromec_vba/historique.json?orderBy=%22numeroCommande%22&equalTo=%22$NumeroBC%22" -Method Get -TimeoutSec 10
+        $historique = Invoke-Firebase -Uri "$FirebaseUrl/gromec_vba/historique.json?orderBy=%22numeroCommande%22&equalTo=%22$NumeroBC%22" -Method Get -TimeoutSec 10
         if ($null -eq $historique -or $historique.PSObject.Properties.Count -eq 0) { return $map }
 
         $entrees = @($historique.PSObject.Properties.Name | ForEach-Object { $historique.$_ } |

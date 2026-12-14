@@ -91,6 +91,10 @@ export default {
       return handleDetectColumns(request, env);
     }
 
+    if (url.pathname.startsWith('/api/firebase/')) {
+      return handleFirebaseProxy(request, url, env);
+    }
+
     return env.ASSETS.fetch(request);
   }
 };
@@ -273,4 +277,25 @@ async function handleFetchPricelist(request) {
   } catch (e) {
     return new Response(JSON.stringify({ error: e.message }), { status: 500, headers });
   }
+}
+
+async function handleFirebaseProxy(request, url, env) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (!env.FIREBASE_URL || !env.FIREBASE_SECRET) {
+    return new Response(JSON.stringify({ error: 'Firebase non configure' }), { status: 500, headers });
+  }
+  const fbPath = url.pathname.replace('/api/firebase/', '').replace(/^\//, '');
+  if (!fbPath.startsWith('gromec_vba/')) {
+    return new Response(JSON.stringify({ error: 'Chemin interdit' }), { status: 403, headers });
+  }
+  const target = new URL(fbPath, env.FIREBASE_URL.replace(/\/?$/, '/'));
+  url.searchParams.forEach((v, k) => target.searchParams.set(k, v));
+  target.searchParams.set('auth', env.FIREBASE_SECRET);
+  const opts = { method: request.method, headers: {} };
+  if (['POST', 'PUT', 'PATCH'].includes(request.method)) {
+    opts.body = await request.text();
+    opts.headers['Content-Type'] = 'application/json';
+  }
+  const resp = await fetch(target.toString(), opts);
+  return new Response(resp.body, { status: resp.status, headers: { 'Content-Type': resp.headers.get('Content-Type') || 'application/json' } });
 }

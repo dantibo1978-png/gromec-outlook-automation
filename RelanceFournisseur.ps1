@@ -72,7 +72,24 @@ Update-ScriptSiNecessaire
 
 # ── Configuration ─────────────────────────────────────────────────────────────
 $FirebaseUrl   = "https://gromec-outlook-vba-default-rtdb.firebaseio.com"
+$FirebaseSecret = ""
+try {
+    $cfgRelance = Get-Content (Join-Path (Split-Path $PSCommandPath) "config.json") -Raw | ConvertFrom-Json
+    if ($cfgRelance.firebase_secret) { $FirebaseSecret = [string]$cfgRelance.firebase_secret }
+} catch {}
 $DossierTemp   = "U:\GromecOutlook\RelanceTemp"
+
+function Invoke-Firebase {
+    param([string]$Uri, [string]$Method = 'Get', [string]$Body, [string]$ContentType, [int]$TimeoutSec = 15)
+    if ($FirebaseSecret) {
+        $sep = if ($Uri -match '\?') { '&' } else { '?' }
+        $Uri = "${Uri}${sep}auth=$FirebaseSecret"
+    }
+    $params = @{ Uri = $Uri; Method = $Method; TimeoutSec = $TimeoutSec }
+    if ($Body) { $params.Body = $Body }
+    if ($ContentType) { $params.ContentType = $ContentType }
+    Invoke-RestMethod @params
+}
 
 if (-not (Test-Path $DossierTemp)) {
     New-Item -ItemType Directory -Path $DossierTemp -Force | Out-Null
@@ -85,7 +102,7 @@ function Write-Log {
     Write-Host $ligne
     try {
         $body = @{ ts = $ts; msg = $Message; niveau = $Niveau; source = "RelanceFournisseur" } | ConvertTo-Json -Compress
-        Invoke-RestMethod -Uri "$FirebaseUrl/gromec_vba/logs.json" -Method Post -Body $body -ContentType "application/json" -TimeoutSec 10 | Out-Null
+        Invoke-Firebase -Uri "$FirebaseUrl/gromec_vba/logs.json" -Method Post -Body $body -ContentType "application/json" -TimeoutSec 10 | Out-Null
     } catch {}
 }
 
@@ -95,7 +112,7 @@ function Set-StatutJob {
     if ($Erreur) { $patch.erreur = $Erreur }
     $json = $patch | ConvertTo-Json -Compress
     try {
-        Invoke-RestMethod -Uri "$FirebaseUrl/gromec_vba/relance_auto/$Cle.json" -Method Patch -Body $json -ContentType "application/json" -TimeoutSec 15 | Out-Null
+        Invoke-Firebase -Uri "$FirebaseUrl/gromec_vba/relance_auto/$Cle.json" -Method Patch -Body $json -ContentType "application/json" -TimeoutSec 15 | Out-Null
     } catch {
         Write-Log "Echec ecriture statut Firebase pour $Cle : $($_.Exception.Message)" "ERREUR"
     }
@@ -109,13 +126,13 @@ function Update-JournalRelance {
     #>
     param([string]$Cle)
     try {
-        $actuel = Invoke-RestMethod -Uri "$FirebaseUrl/gromec_vba/relance_log/$Cle.json" -Method Get -TimeoutSec 10
+        $actuel = Invoke-Firebase -Uri "$FirebaseUrl/gromec_vba/relance_log/$Cle.json" -Method Get -TimeoutSec 10
     } catch { $actuel = $null }
     $count = 0
     if ($actuel -and $actuel.count) { $count = [int]$actuel.count }
     $nouveau = @{ count = $count + 1; lastSent = (Get-Date).ToString("o"); escalade = $false } | ConvertTo-Json -Compress
     try {
-        Invoke-RestMethod -Uri "$FirebaseUrl/gromec_vba/relance_log/$Cle.json" -Method Put -Body $nouveau -ContentType "application/json" -TimeoutSec 15 | Out-Null
+        Invoke-Firebase -Uri "$FirebaseUrl/gromec_vba/relance_log/$Cle.json" -Method Put -Body $nouveau -ContentType "application/json" -TimeoutSec 15 | Out-Null
     } catch {
         Write-Log "Echec mise a jour du journal de relance pour $Cle : $($_.Exception.Message)" "ERREUR"
     }
@@ -126,7 +143,7 @@ function Invoke-TraitementFile {
 
     $file = $null
     try {
-        $file = Invoke-RestMethod -Uri "$FirebaseUrl/gromec_vba/relance_auto.json" -Method Get -TimeoutSec 20
+        $file = Invoke-Firebase -Uri "$FirebaseUrl/gromec_vba/relance_auto.json" -Method Get -TimeoutSec 20
     } catch {
         Write-Log "Impossible de lire la file Firebase : $($_.Exception.Message)" "ERREUR"
         return

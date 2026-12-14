@@ -1463,10 +1463,11 @@
   inp.focus();
 })();
 
-const FIREBASE_URL = "https://gromec-outlook-vba-default-rtdb.firebaseio.com/";
+const FIREBASE_URL = "/api/firebase/";
+function fbFetch(path, opts) { return fbFetch( + path, opts); }
 
 // Mis a jour manuellement a chaque push de code sur GitHub (pas les donnees)
-const DERNIERE_MAJ_CODE = "2026-12-14 13:48";
+const DERNIERE_MAJ_CODE = "2026-12-14 14:01";
 const DERNIERE_MAJ_PR = "PR #293";
 document.addEventListener('drop', e => e.preventDefault());
 document.addEventListener('DOMContentLoaded', () => {
@@ -1480,7 +1481,7 @@ async function checkSyncHeartbeat() {
   const el = document.getElementById('syncStatus');
   if (!el) return;
   try {
-    const r = await fetch(FIREBASE_URL + 'gromec_vba/parametres/heartbeat.json');
+    const r = await fbFetch('gromec_vba/parametres/heartbeat.json');
     const hb = await r.json();
     if (!hb || !hb.ts) { el.innerHTML = '<span style="color:#e74c3c">&#9679;</span> Sync arrete'; return; }
     const diff = (Date.now() - new Date(hb.ts).getTime()) / 1000;
@@ -1533,7 +1534,7 @@ async function chargerDonnees(){
   const btn = document.getElementById('refreshBtn');
   btn.classList.add('spinning');
   try{
-    const rep = await fetch(FIREBASE_URL + 'gromec_vba/historique.json?orderBy="$key"&limitToLast=50');
+    const rep = await fbFetch('gromec_vba/historique.json?orderBy="$key"&limitToLast=50');
     const json = await rep.json();
     donneesMap = {};
     if (json){
@@ -1699,7 +1700,7 @@ let programmeActif = true;
 
 async function chargerEtatProgramme(){
   try {
-    const rep = await fetch(FIREBASE_URL + 'gromec_vba/parametres/valeurs/programme_actif.json');
+    const rep = await fbFetch('gromec_vba/parametres/valeurs/programme_actif.json');
     const val = await rep.json();
     programmeActif = val !== false;
   } catch(e) { programmeActif = true; }
@@ -1722,7 +1723,7 @@ async function basculerProgramme(){
   programmeActif = !programmeActif;
   majToggleProgramme();
   try {
-    await fetch(FIREBASE_URL + 'gromec_vba/parametres/valeurs.json', {
+    await fbFetch('gromec_vba/parametres/valeurs.json', {
       method: 'PATCH',
       body: JSON.stringify({ programme_actif: programmeActif }),
       headers: {'Content-Type':'application/json'}
@@ -1741,7 +1742,7 @@ function togglePanneauDTW(){
 async function annulerDemandeDTW(id){
   if (!confirm('Annuler cette demande DTW bloquée ?')) return;
   try {
-    await fetch(FIREBASE_URL + 'gromec_vba/historique/' + id + '.json', {
+    await fbFetch('gromec_vba/historique/' + id + '.json', {
       method: 'PATCH',
       body: JSON.stringify({ dtw_statut: null, dtw_copierPrix: null, dtw_copierQty: null, dtw_lignesCochees: null, dtw_demandeLe: null, actionRequise: false }),
       headers: {'Content-Type':'application/json'}
@@ -1786,7 +1787,7 @@ async function declencherDTW(id, copierPrix, copierQty, btnEl){
   };
 
   try{
-    await fetch(FIREBASE_URL + 'gromec_vba/historique/' + id + '.json', {
+    await fbFetch('gromec_vba/historique/' + id + '.json', {
       method: 'PATCH',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify(payload)
@@ -1815,7 +1816,7 @@ async function declencherDTW(id, copierPrix, copierQty, btnEl){
   const interval = setInterval(async () => {
     tentatives++;
     try {
-      const rep = await fetch(FIREBASE_URL + 'gromec_vba/historique/' + id + '/dtw_statut.json');
+      const rep = await fbFetch('gromec_vba/historique/' + id + '/dtw_statut.json');
       const statut = await rep.json();
 
       if (statut === 'ok'){
@@ -1830,7 +1831,7 @@ async function declencherDTW(id, copierPrix, copierQty, btnEl){
         tousBtns.forEach(b => b.disabled = false);
         // Marquer comme conforme dans Firebase + mise à jour visuelle du stamp
         try {
-          await fetch(FIREBASE_URL + 'gromec_vba/historique/' + id + '.json', {
+          await fbFetch('gromec_vba/historique/' + id + '.json', {
             method: 'PATCH',
             headers: {'Content-Type': 'application/json'},
             body: JSON.stringify({ statut: 'OK', confirme: true, confirme_le: new Date().toISOString() })
@@ -1846,7 +1847,7 @@ async function declencherDTW(id, copierPrix, copierQty, btnEl){
       } else if (statut === 'erreur'){
         clearInterval(interval);
         // Lire le message d'erreur
-        const repErr = await fetch(FIREBASE_URL + 'gromec_vba/historique/' + id + '/dtw_erreur.json');
+        const repErr = await fbFetch('gromec_vba/historique/' + id + '/dtw_erreur.json');
         const msgErr = await repErr.json();
         btnEl.classList.remove('etat-attente');
         btnEl.classList.add('etat-erreur');
@@ -1938,7 +1939,7 @@ function rendreFiche(d){
 
   if ((d.dtw_statut === 'ok' || d.confirme === true) && d.statut !== 'OK' && d.statut !== 'OK_PARTIEL') {
     d.statut = 'OK'; d.confirme = true;
-    fetch(FIREBASE_URL + 'gromec_vba/historique/' + d.id + '.json', { method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({statut:'OK',confirme:true}) }).catch(()=>{});
+    fbFetch('gromec_vba/historique/' + d.id + '.json', { method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({statut:'OK',confirme:true}) }).catch(()=>{});
   }
   const estOK = estEffectivementOK(d);
   const estOriginellementEcart = d.statut === 'ECART';
@@ -2111,13 +2112,13 @@ async function supprimerFiche(id){
     if (entree && entree.entryID) {
       // Signale a VerifierConfirmation.ps1 de retirer la categorie Outlook
       // (code de couleur) du courriel correspondant au prochain passage
-      await fetch(FIREBASE_URL + 'gromec_vba/categoriesAEffacer/' + id + '.json', {
+      await fbFetch('gromec_vba/categoriesAEffacer/' + id + '.json', {
         method: 'PUT',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({ entryID: entree.entryID, storeID: entree.storeID || '' })
       });
     }
-    await fetch(FIREBASE_URL + 'gromec_vba/historique/' + id + '.json', { method: 'DELETE' });
+    await fbFetch('gromec_vba/historique/' + id + '.json', { method: 'DELETE' });
     donnees = donnees.filter(d => d.id !== id);
     rendreTout();
   } catch(e) {
@@ -2151,7 +2152,7 @@ async function toggleResolu(id, coche){
   if (el) el.classList.add('open');
 
   try{
-    await fetch(FIREBASE_URL + 'gromec_vba/historique/' + id + '.json', {
+    await fbFetch('gromec_vba/historique/' + id + '.json', {
       method: 'PATCH',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({ resolu: coche })
@@ -2163,7 +2164,7 @@ async function toggleResolu(id, coche){
 
 async function relancerMaintenant(id){
   try {
-    await fetch(FIREBASE_URL + 'gromec_vba/historique/' + id + '.json', {
+    await fbFetch('gromec_vba/historique/' + id + '.json', {
       method: 'PATCH',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({ aReessayer: true, reessayerLe: new Date().toISOString(), actionRequise: true })
@@ -2187,7 +2188,7 @@ async function soumettreBCManuel(id){
   if (el) el.classList.add('open');
 
   try{
-    await fetch(FIREBASE_URL + 'gromec_vba/historique/' + id + '.json', {
+    await fbFetch('gromec_vba/historique/' + id + '.json', {
       method: 'PATCH',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({ numeroBCManuel: valeur, aReessayer: true, actionRequise: true })
@@ -2223,7 +2224,7 @@ async function modifierQuantite(event, ficheId, ligne, nouvelleValeur){
   rendreTout();
 
   try{
-    await fetch(FIREBASE_URL + 'gromec_vba/historique/' + ficheId + '.json', {
+    await fbFetch('gromec_vba/historique/' + ficheId + '.json', {
       method: 'PATCH',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({ articles, nbEcarts: entree.nbEcarts })
@@ -2254,7 +2255,7 @@ async function modifierPrix(event, ficheId, ligne, nouvelleValeur){
   rendreTout();
 
   try{
-    await fetch(FIREBASE_URL + 'gromec_vba/historique/' + ficheId + '.json', {
+    await fbFetch('gromec_vba/historique/' + ficheId + '.json', {
       method: 'PATCH',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({ articles, nbEcarts: entree.nbEcarts })
@@ -2339,13 +2340,13 @@ async function soumettreContestation(id){
   }
 
   try {
-    await fetch(FIREBASE_URL + 'gromec_vba/historique/' + id + '.json', {
+    await fbFetch('gromec_vba/historique/' + id + '.json', {
       method: 'PATCH',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify(updates)
     });
 
-    await fetch(FIREBASE_URL + 'gromec_vba/corrections.json', {
+    await fbFetch('gromec_vba/corrections.json', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({
@@ -2463,7 +2464,7 @@ async function verifierFilesAttente(){
   const chips = [];
   for (const q of queues) {
     try {
-      const rep = await fetch(FIREBASE_URL + 'gromec_vba/' + q.noeud + '.json', { signal: AbortSignal.timeout(5000) });
+      const rep = await fbFetch('gromec_vba/' + q.noeud + '.json', { signal: AbortSignal.timeout(5000) });
       const data = await rep.json();
       if (data && typeof data === 'object') {
         const n = Object.values(data).filter(v => v && (v.statut === 'en_attente' || v.statut === 'en_cours')).length;
@@ -2533,7 +2534,7 @@ function toggleLogPanel(){
 let sseLogs = null;
 
 function chargerLogs(){
-  fetch(FIREBASE_URL + 'gromec_vba/logs.json?orderBy="$key"&limitToLast=50')
+  fbFetch('gromec_vba/logs.json?orderBy="$key"&limitToLast=50')
     .then(r => r.json())
     .then(json => {
       logsData = json || {};
@@ -2882,7 +2883,7 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
     liste.innerHTML = '<span style="color:var(--muted);font-size:12px;">Chargement...</span>';
     zone.style.display = 'block';
     try {
-      const rep = await fetch(FIREBASE_URL + 'gromec_vba/imports_prix.json');
+      const rep = await fbFetch('gromec_vba/imports_prix.json');
       if (!rep.ok) throw new Error('HTTP ' + rep.status);
       const data = await rep.json();
       if (!data) { zone.style.display = 'none'; return; }
@@ -2911,7 +2912,7 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
           if (!confirm('Annuler cet import?\n' + nomFichier)) return;
           btnDel.disabled = true; btnDel.textContent = '...';
           try {
-            const repDel = await fetch(FIREBASE_URL + 'gromec_vba/imports_prix/' + cle + '.json', { method: 'DELETE' });
+            const repDel = await fbFetch('gromec_vba/imports_prix/' + cle + '.json', { method: 'DELETE' });
             if (!repDel.ok) throw new Error('HTTP ' + repDel.status);
             div.remove();
             if (liste.children.length === 0) zone.style.display = 'none';
@@ -2986,7 +2987,7 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
     if (planifiePour) payload.planifie_pour = planifiePour;
 
     try {
-      const rep = await fetch(FIREBASE_URL + 'gromec_vba/imports_prix.json', {
+      const rep = await fbFetch('gromec_vba/imports_prix.json', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
@@ -3163,7 +3164,7 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
     if (!dtwGenere) return;
     btnSend.disabled = true; btnSend.textContent = 'Envoi…';
     try {
-      const rep = await fetch(FIREBASE_URL + 'gromec_vba/imports_prix.json', {
+      const rep = await fbFetch('gromec_vba/imports_prix.json', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ type: 'import_prix', fichier: 'liste1_matching_' + Date.now() + '.txt', contenu: dtwGenere, date: new Date().toISOString(), statut: 'en_attente' })
       });
@@ -3590,7 +3591,7 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
 
       const contenu = dtwLignes.join('\r\n') + '\r\n';
       const payload = { contenu: contenu, nbArticles: nbArticles, statut: 'en_attente', date: new Date().toISOString() };
-      const rep = await fetch(FIREBASE_URL + 'gromec_vba/imports_fullbox.json', {
+      const rep = await fbFetch('gromec_vba/imports_fullbox.json', {
         method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)
       });
       if (!rep.ok) throw new Error('HTTP ' + rep.status);
@@ -4433,7 +4434,7 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
         nbArticles: cochees.length,
         liste: listeNum
       };
-      const rep = await fetch(FIREBASE_URL + 'gromec_vba/imports_prix.json', {
+      const rep = await fbFetch('gromec_vba/imports_prix.json', {
         method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload)
       });
       if (!rep.ok) throw new Error('HTTP ' + rep.status);
