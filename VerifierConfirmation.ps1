@@ -161,18 +161,18 @@ if (-not $Force.IsPresent) {
         $oofActif = $storeOOF.PropertyAccessor.GetProperty("http://schemas.microsoft.com/mapi/proptag/0x661D000B")
         if ($oofActif -eq $true) {
             try {
-                $valActuelToggle = Invoke-RestMethod -Uri "${FirebaseUrl}gromec_vba/parametres/valeurs/programme_actif.json" -Method Get -TimeoutSec 5
+                $valActuelToggle = Invoke-Firebase -Uri "${FirebaseUrl}gromec_vba/parametres/valeurs/programme_actif.json" -TimeoutSec 5
                 if ($valActuelToggle -ne $false) {
-                    Invoke-RestMethod -Uri "${FirebaseUrl}gromec_vba/parametres/valeurs.json" -Method Patch -ContentType "application/json" -Body '{"programme_actif":false,"pause_oof":true}' -TimeoutSec 5 | Out-Null
+                    Invoke-Firebase -Uri "${FirebaseUrl}gromec_vba/parametres/valeurs.json" -Method Patch -ContentType "application/json" -Body '{"programme_actif":false,"pause_oof":true}' -TimeoutSec 5 | Out-Null
                     Write-Log "INFO  Reponse automatique Outlook detectee -- programme mis en pause automatiquement"
                 }
             } catch {}
             exit 0
         } else {
             try {
-                $pauseOOF = Invoke-RestMethod -Uri "${FirebaseUrl}gromec_vba/parametres/valeurs/pause_oof.json" -Method Get -TimeoutSec 5
+                $pauseOOF = Invoke-Firebase -Uri "${FirebaseUrl}gromec_vba/parametres/valeurs/pause_oof.json" -TimeoutSec 5
                 if ($pauseOOF -eq $true) {
-                    Invoke-RestMethod -Uri "${FirebaseUrl}gromec_vba/parametres/valeurs.json" -Method Patch -ContentType "application/json" -Body '{"programme_actif":true,"pause_oof":false}' -TimeoutSec 5 | Out-Null
+                    Invoke-Firebase -Uri "${FirebaseUrl}gromec_vba/parametres/valeurs.json" -Method Patch -ContentType "application/json" -Body '{"programme_actif":true,"pause_oof":false}' -TimeoutSec 5 | Out-Null
                     Write-Log "INFO  Reponse automatique Outlook desactivee -- programme reactive automatiquement"
                 }
             } catch {}
@@ -183,7 +183,7 @@ if (-not $Force.IsPresent) {
 # Verifier si le programme est en pause (sauf reclassification manuelle -Force)
 if (-not $Force.IsPresent) {
     try {
-        $valActif = Invoke-RestMethod -Uri "${FirebaseUrl}gromec_vba/parametres/valeurs/programme_actif.json" -Method Get -TimeoutSec 5
+        $valActif = Invoke-Firebase -Uri "${FirebaseUrl}gromec_vba/parametres/valeurs/programme_actif.json" -TimeoutSec 5
         if ($valActif -eq $false) { exit 0 }
     } catch {}
 }
@@ -220,7 +220,7 @@ $SeuilConfianceCorps = 5
 # Exclusions de sujets chargees depuis Firebase (gromec_vba/parametres/sujets_exclus)
 $Script:SujetsExclus = @()
 try {
-    $repSujets = Invoke-RestMethod -Uri "${FirebaseUrl}gromec_vba/parametres/sujets_exclus.json" -Method Get -TimeoutSec 10
+    $repSujets = Invoke-Firebase -Uri "${FirebaseUrl}gromec_vba/parametres/sujets_exclus.json" -TimeoutSec 10
     if ($repSujets -and $repSujets.PSObject.Properties.Count -gt 0) {
         $Script:SujetsExclus = @($repSujets.PSObject.Properties | ForEach-Object {
             if ($_.Value.texte) { $_.Value.texte } else { [string]$_.Value }
@@ -231,7 +231,7 @@ try {
 # Exclusions de domaines chargees depuis Firebase (gromec_vba/parametres/domaines_exclus)
 $Script:DomainesExclusFB = @()
 try {
-    $repDomaines = Invoke-RestMethod -Uri "${FirebaseUrl}gromec_vba/parametres/domaines_exclus.json" -Method Get -TimeoutSec 10
+    $repDomaines = Invoke-Firebase -Uri "${FirebaseUrl}gromec_vba/parametres/domaines_exclus.json" -TimeoutSec 10
     if ($repDomaines -and $repDomaines.PSObject.Properties.Count -gt 0) {
         $Script:DomainesExclusFB = @($repDomaines.PSObject.Properties | ForEach-Object {
             if ($_.Value.domaine) { $_.Value.domaine } else { [string]$_.Value }
@@ -243,7 +243,7 @@ try {
 $Script:ParamTolerancePrix   = 0.015
 $Script:ParamSeuilConfiance  = 0.85
 try {
-    $repValeurs = Invoke-RestMethod -Uri "${FirebaseUrl}gromec_vba/parametres/valeurs.json" -Method Get -TimeoutSec 10
+    $repValeurs = Invoke-Firebase -Uri "${FirebaseUrl}gromec_vba/parametres/valeurs.json" -TimeoutSec 10
     if ($repValeurs) {
         if ($repValeurs.tolerance_prix)        { $Script:ParamTolerancePrix  = [double]$repValeurs.tolerance_prix }
         if ($repValeurs.seuil_confiance_auto)   { $Script:ParamSeuilConfiance = [double]$repValeurs.seuil_confiance_auto / 100.0 }
@@ -256,7 +256,7 @@ try {
 # Bidirectionnel: chaque paire est stockee dans les deux sens.
 $Script:DomainesAlias = @{}
 try {
-    $repAlias = Invoke-RestMethod -Uri "${FirebaseUrl}gromec_vba/parametres/domaines_alias.json" -Method Get -TimeoutSec 10
+    $repAlias = Invoke-Firebase -Uri "${FirebaseUrl}gromec_vba/parametres/domaines_alias.json" -TimeoutSec 10
     if ($repAlias -and $repAlias.PSObject.Properties.Count -gt 0) {
         foreach ($prop in $repAlias.PSObject.Properties) {
             $k = $prop.Name.ToLower().Trim()
@@ -280,7 +280,7 @@ function Write-Log {
     try {
         $niveau = if ($Message -like "ERREUR*") { "erreur" } elseif ($Message -like "WARN*") { "warn" } else { "info" }
         $body = @{ ts = $ts; msg = $Message; niveau = $niveau; source = "Verifier" } | ConvertTo-Json -Compress
-        Invoke-RestMethod -Uri "${FirebaseUrl}gromec_vba/logs.json" -Method Post -Body $body -ContentType "application/json" -TimeoutSec 3 | Out-Null
+        Invoke-Firebase -Uri "${FirebaseUrl}gromec_vba/logs.json" -Method Post -Body $body -ContentType "application/json" -TimeoutSec 3 | Out-Null
     } catch {}
 }
 
@@ -322,7 +322,7 @@ function Get-FirebaseValue {
     param([string]$Chemin)
     try {
         $url = "$FirebaseUrl$Chemin.json"
-        $rep = Invoke-RestMethod -Uri $url -Method Get -TimeoutSec 15
+        $rep = Invoke-Firebase -Uri $url -TimeoutSec 15
         return $rep
     } catch {
         return $null
@@ -352,7 +352,7 @@ function Set-FirebaseValue {
     try {
         $url = "$FirebaseUrl$Chemin.json"
         $jsonBody = $Valeur | ConvertTo-Json -Compress
-        Invoke-RestMethod -Uri $url -Method Put -Body $jsonBody -ContentType "application/json; charset=utf-8" -TimeoutSec 15 | Out-Null
+        Invoke-Firebase -Uri $url -Method Put -Body $jsonBody -ContentType "application/json; charset=utf-8" -TimeoutSec 15 | Out-Null
         return $true
     } catch {
         return $false
@@ -415,7 +415,7 @@ function Write-FirebaseHistorique {
         # l'ancienne carte, pas en creer une nouvelle).
         if ($HistoriqueId -eq "" -and $EntryID -ne "") {
             try {
-                $existant = Invoke-RestMethod -Uri "${FirebaseUrl}gromec_vba/historique.json?orderBy=%22entryID%22&equalTo=%22$EntryID%22" -Method Get -TimeoutSec 10
+                $existant = Invoke-Firebase -Uri "${FirebaseUrl}gromec_vba/historique.json?orderBy=%22entryID%22&equalTo=%22$EntryID%22" -TimeoutSec 10
                 if ($null -ne $existant -and $existant.PSObject.Properties.Count -gt 0) {
                     $HistoriqueId = $existant.PSObject.Properties.Name | Select-Object -First 1
                 }
@@ -429,11 +429,11 @@ function Write-FirebaseHistorique {
             # deja synchronise avec SAP si le courriel est retraite entre-temps.
             $url = "${FirebaseUrl}gromec_vba/historique/$HistoriqueId.json"
             $jsonBody = $entree | ConvertTo-Json -Depth 10 -Compress
-            Invoke-AvecRetry -Action { Invoke-RestMethod -Uri $url -Method Patch -Body $jsonBody -ContentType "application/json; charset=utf-8" -TimeoutSec 15 } | Out-Null
+            Invoke-AvecRetry -Action { Invoke-Firebase -Uri $url -Method Patch -Body $jsonBody -ContentType "application/json; charset=utf-8" -TimeoutSec 15 } | Out-Null
         } else {
             $url = "${FirebaseUrl}gromec_vba/historique.json"
             $jsonBody = $entree | ConvertTo-Json -Depth 10 -Compress
-            Invoke-AvecRetry -Action { Invoke-RestMethod -Uri $url -Method Post -Body $jsonBody -ContentType "application/json; charset=utf-8" -TimeoutSec 15 } | Out-Null
+            Invoke-AvecRetry -Action { Invoke-Firebase -Uri $url -Method Post -Body $jsonBody -ContentType "application/json; charset=utf-8" -TimeoutSec 15 } | Out-Null
         }
     } catch {
         # Echec silencieux -- le rapport Excel local reste la source de verite principale
@@ -445,7 +445,7 @@ function Update-FirebaseChamp {
     try {
         $url = "$FirebaseUrl$Chemin.json"
         $jsonBody = $Champs | ConvertTo-Json -Compress
-        Invoke-RestMethod -Uri $url -Method Patch -Body $jsonBody -ContentType "application/json; charset=utf-8" -TimeoutSec 15 | Out-Null
+        Invoke-Firebase -Uri $url -Method Patch -Body $jsonBody -ContentType "application/json; charset=utf-8" -TimeoutSec 15 | Out-Null
         return $true
     } catch {
         return $false
@@ -507,7 +507,7 @@ function Sync-SuppressionsVersOutlook {
     # concerne -- on retire ici la categorie Outlook (Confirmation OK /
     # Confirmation - Ecart) pour que le code de couleur disparaisse aussi.
     try {
-        $suppressions = Invoke-RestMethod -Uri "${FirebaseUrl}gromec_vba/categoriesAEffacer.json" -Method Get -TimeoutSec 15
+        $suppressions = Invoke-Firebase -Uri "${FirebaseUrl}gromec_vba/categoriesAEffacer.json" -TimeoutSec 15
     } catch {
         return
     }
@@ -526,7 +526,7 @@ function Sync-SuppressionsVersOutlook {
         }
 
         try {
-            Invoke-RestMethod -Uri "${FirebaseUrl}gromec_vba/categoriesAEffacer/$cle.json" -Method Delete -TimeoutSec 10 | Out-Null
+            Invoke-Firebase -Uri "${FirebaseUrl}gromec_vba/categoriesAEffacer/$cle.json" -Method Delete -TimeoutSec 10 | Out-Null
         } catch {}
     }
 }
@@ -2145,7 +2145,7 @@ function Write-FirebaseEchec {
     try {
         $url = "${FirebaseUrl}gromec_vba/historique.json"
         $jsonBody = $entree | ConvertTo-Json -Depth 10 -Compress
-        Invoke-RestMethod -Uri $url -Method Post -Body $jsonBody -ContentType "application/json; charset=utf-8" -TimeoutSec 15 | Out-Null
+        Invoke-Firebase -Uri $url -Method Post -Body $jsonBody -ContentType "application/json; charset=utf-8" -TimeoutSec 15 | Out-Null
     } catch {
         # Echec silencieux -- le journal local CSV reste la source de verite principale
     }
@@ -3302,12 +3302,12 @@ function Set-DateLivraisonConfirmee {
             docNum = $NumeroBC; date = $Date; source = $Source; expediteur = $Expediteur
             sujet = $Sujet; recuLe = (Get-Date).ToString("o")
         } | ConvertTo-Json -Compress
-        Invoke-RestMethod -Uri "${FirebaseUrl}gromec_vba/relance_dates_confirmees/$NumeroBC.json" -Method Put -Body $bodyConfirm -ContentType "application/json" -TimeoutSec 15 | Out-Null
+        Invoke-Firebase -Uri "${FirebaseUrl}gromec_vba/relance_dates_confirmees/$NumeroBC.json" -Method Put -Body $bodyConfirm -ContentType "application/json" -TimeoutSec 15 | Out-Null
 
         $bodyDtw = @{
             docNum = $NumeroBC; date = $Date; statut = "attente"; dateAjout = (Get-Date).ToString("o")
         } | ConvertTo-Json -Compress
-        Invoke-RestMethod -Uri "${FirebaseUrl}gromec_vba/sap_shipdate_a_synchroniser/$NumeroBC.json" -Method Put -Body $bodyDtw -ContentType "application/json" -TimeoutSec 15 | Out-Null
+        Invoke-Firebase -Uri "${FirebaseUrl}gromec_vba/sap_shipdate_a_synchroniser/$NumeroBC.json" -Method Put -Body $bodyDtw -ContentType "application/json" -TimeoutSec 15 | Out-Null
 
         Write-Log "INFO  Date de livraison confirmee pour BC $NumeroBC : $Date (source: $Source / $Expediteur)"
     } catch {
@@ -3705,7 +3705,7 @@ function Set-StatutSyncSAP {
     }
 
     try {
-        Invoke-RestMethod -Uri $Url -Method Patch -Body ($Body | ConvertTo-Json) -ContentType "application/json" | Out-Null
+        Invoke-Firebase -Uri $Url -Method Patch -Body ($Body | ConvertTo-Json) -ContentType "application/json" | Out-Null
     } catch {
         Write-Warning "Invoke-SyncDTW : echec de la mise a jour du statut syncSAP pour '$Cle' : $($_.Exception.Message)"
     }
@@ -3764,7 +3764,7 @@ try {
     # Telecharge l'historique Firebase une seule fois pour toutes les syncs
     $historiqueCache = $null
     try {
-        $historiqueCache = Invoke-RestMethod -Uri "${FirebaseUrl}gromec_vba/historique.json" -Method Get -TimeoutSec 15
+        $historiqueCache = Invoke-Firebase -Uri "${FirebaseUrl}gromec_vba/historique.json" -TimeoutSec 15
     } catch {}
 
     Sync-ResolusVersOutlook $namespace $historiqueCache
