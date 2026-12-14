@@ -1223,6 +1223,13 @@
       <button id="btnImportCancel" style="padding:8px 18px;border-radius:6px;border:1px solid var(--rule);background:var(--panel-2);color:var(--text);cursor:pointer;font-size:14px;">Annuler</button>
       <button id="btnImportSend" disabled style="padding:8px 18px;border-radius:6px;border:none;background:var(--accent);color:#fff;cursor:pointer;font-size:14px;font-weight:600;opacity:0.5;">Importer dans SAP</button>
     </div>
+    <div id="importsPendingZone" style="margin-top:18px;border-top:1px solid var(--rule);padding-top:14px;display:none;">
+      <h4 style="margin:0 0 10px;font-size:14px;font-family:'Space Grotesk',sans-serif;color:var(--text);display:flex;align-items:center;gap:6px;">
+        <svg viewBox="0 0 24 24" fill="none" stroke="var(--muted)" stroke-width="1.5" style="width:16px;height:16px;"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+        Imports en attente
+      </h4>
+      <div id="importsPendingList" style="display:flex;flex-direction:column;gap:6px;max-height:200px;overflow-y:auto;"></div>
+    </div>
   </div>
 </div>
 
@@ -1459,8 +1466,8 @@
 const FIREBASE_URL = "https://gromec-outlook-vba-default-rtdb.firebaseio.com/";
 
 // Mis a jour manuellement a chaque push de code sur GitHub (pas les donnees)
-const DERNIERE_MAJ_CODE = "2026-12-14 09:10";
-const DERNIERE_MAJ_PR = "PR #287";
+const DERNIERE_MAJ_CODE = "2026-12-14 09:24";
+const DERNIERE_MAJ_PR = "PR #288";
 document.addEventListener('drop', e => e.preventDefault());
 document.addEventListener('DOMContentLoaded', () => {
   const majEl = document.getElementById('derniereMaj');
@@ -2673,6 +2680,7 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
   document.getElementById('btnImportPrix').addEventListener('click', () => {
     modal.style.display = 'flex';
     resetModal();
+    chargerImportsPending();
   });
 
   // Rappel vendredi: faire clignoter le bouton Recherche commandes
@@ -2862,6 +2870,52 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
     });
     dropZone.style.display = '';
     pasteZone.style.display = 'none';
+  }
+
+  async function chargerImportsPending() {
+    const zone = document.getElementById('importsPendingZone');
+    const liste = document.getElementById('importsPendingList');
+    liste.innerHTML = '<span style="color:var(--muted);font-size:12px;">Chargement...</span>';
+    zone.style.display = 'block';
+    try {
+      const rep = await fetch(FIREBASE_URL + 'gromec_vba/imports_prix.json');
+      const data = await rep.json();
+      if (!data) { zone.style.display = 'none'; return; }
+      const pending = Object.entries(data).filter(([,v]) => v.statut === 'en_attente');
+      if (pending.length === 0) { zone.style.display = 'none'; return; }
+      liste.innerHTML = '';
+      const optDate = { year:'numeric', month:'short', day:'numeric', hour:'2-digit', minute:'2-digit', hour12:false };
+      pending.forEach(([cle, imp]) => {
+        const div = document.createElement('div');
+        div.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:8px 10px;background:var(--panel-2);border:1px solid var(--rule);border-radius:6px;font-size:12px;';
+        const info = document.createElement('div');
+        const nomFichier = imp.fichier || 'Import';
+        const dateEnvoi = new Date(imp.date).toLocaleDateString('fr-CA', optDate);
+        let detail = '<b>' + nomFichier + '</b><br><span style="color:var(--muted);">Envoye le ' + dateEnvoi + '</span>';
+        if (imp.planifie_pour) {
+          const dp = new Date(imp.planifie_pour);
+          detail += '<br><span style="color:var(--accent);">Planifie pour le ' + dp.toLocaleDateString('fr-CA', optDate) + '</span>';
+        } else {
+          detail += '<br><span style="color:var(--ok);">Immediat (en attente de SyncDTW)</span>';
+        }
+        info.innerHTML = detail;
+        const btnDel = document.createElement('button');
+        btnDel.textContent = 'Annuler';
+        btnDel.style.cssText = 'padding:4px 12px;border-radius:4px;border:1px solid var(--ecart);background:transparent;color:var(--ecart);cursor:pointer;font-size:11px;white-space:nowrap;margin-left:10px;';
+        btnDel.addEventListener('click', async () => {
+          if (!confirm('Annuler cet import?\n' + nomFichier)) return;
+          btnDel.disabled = true; btnDel.textContent = '...';
+          try {
+            await fetch(FIREBASE_URL + 'gromec_vba/imports_prix/' + cle + '.json', { method: 'DELETE' });
+            div.remove();
+            if (liste.children.length === 0) zone.style.display = 'none';
+          } catch(e) { btnDel.textContent = 'Erreur'; }
+        });
+        div.appendChild(info);
+        div.appendChild(btnDel);
+        liste.appendChild(div);
+      });
+    } catch(e) { zone.style.display = 'none'; }
   }
 
   function handleFile(file){
