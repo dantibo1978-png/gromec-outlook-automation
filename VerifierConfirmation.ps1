@@ -1241,7 +1241,7 @@ function Get-ItemsCommandeSAP {
 
         # Recuperer les lignes du PO
         $bcNum = $NumeroBC -replace "[^\d]", ""
-        $sql = "SELECT T1.""LineNum"", T1.""ItemCode"", T1.""Dscription"", T1.""Quantity"", T1.""Price"", T0.""DocDate"", T0.""NumAtCard"", T0.""Comments"" FROM ""OPOR"" T0 INNER JOIN ""POR1"" T1 ON T0.""DocEntry"" = T1.""DocEntry"" WHERE T0.""DocNum"" = $bcNum ORDER BY T1.""LineNum"""
+        $sql = "SELECT T1.""LineNum"", T1.""ItemCode"", T1.""Dscription"", T1.""Quantity"", T1.""Price"", T1.""Currency"", T1.""LineTotal"", T1.""LineStatus"", T0.""DocDate"", T0.""NumAtCard"", T0.""Comments"", T0.""CardCode"", T0.""CardName"", T0.""DocStatus"" FROM ""OPOR"" T0 INNER JOIN ""POR1"" T1 ON T0.""DocEntry"" = T1.""DocEntry"" WHERE T0.""DocNum"" = $bcNum ORDER BY T1.""LineNum"""
         $rs.DoQuery($sql)
 
         if ($rs.RecordCount -eq 0) {
@@ -1261,13 +1261,20 @@ function Get-ItemsCommandeSAP {
                     conditionsPaiement = ""
                     dateLivraison      = ""
                     noCompteAchete     = ""
-                    fournisseurNom     = ""
+                    fournisseurNom     = [string]$rs.Fields.Item("CardName").Value
+                    fournisseurCode    = [string]$rs.Fields.Item("CardCode").Value
                     fournisseurAdresse1 = ""
                     fournisseurAdresse2 = ""
                     fournisseurPays    = ""
                     fournisseurTel     = ""
                     fournisseurAttention = ""
+                    docStatus          = [string]$rs.Fields.Item("DocStatus").Value
                 }
+            }
+            if ([string]$rs.Fields.Item("LineStatus").Value -eq "C") {
+                $lineNbr++
+                $rs.MoveNext()
+                continue
             }
             $items += [PSCustomObject]@{
                 LineNbr   = $lineNbr
@@ -1276,6 +1283,9 @@ function Get-ItemsCommandeSAP {
                 Desc      = [string]$rs.Fields.Item("Dscription").Value
                 Qty       = [int]$rs.Fields.Item("Quantity").Value
                 Price     = [double]$rs.Fields.Item("Price").Value
+                Currency  = [string]$rs.Fields.Item("Currency").Value
+                LineTotal = [double]$rs.Fields.Item("LineTotal").Value
+                LineStatus = [string]$rs.Fields.Item("LineStatus").Value
                 RawLine   = "SAP|$lineNbr|$([string]$rs.Fields.Item("ItemCode").Value)|$([string]$rs.Fields.Item("Dscription").Value)|$([int]$rs.Fields.Item("Quantity").Value)|$([double]$rs.Fields.Item("Price").Value)"
             }
             $lineNbr++
@@ -1294,6 +1304,10 @@ function Get-ItemsCommandeSAP {
                 }
                 $null = [System.Runtime.InteropServices.Marshal]::ReleaseComObject($rsM)
             } catch {}
+        }
+
+        if ($entete.docStatus -eq "C") {
+            Write-Log "AVERT BC $NumeroBC est FERMEE dans SAP (DocStatus=C) -- verification quand meme."
         }
 
         Disconnect-SAPVerif $company
@@ -1472,7 +1486,10 @@ function Find-MatchesDeterministe {
                 $nCode = Format-CodeNormalise $PdfItems[$j].Code
                 if ($nCode.Length -ge 6) {
                     if ($sap.RawLine.ToUpper().Contains($nCode) -or $sap.Desc.ToUpper().Contains($nCode)) {
-                        $matchIdx = $j; break
+                        if ($sap.Price -le 0 -or $PdfItems[$j].NetUnit -le 0 -or
+                            [Math]::Abs($PdfItems[$j].NetUnit - $sap.Price) / $sap.Price -le 0.30) {
+                            $matchIdx = $j; break
+                        }
                     }
                 }
             }
@@ -1510,7 +1527,8 @@ function Find-MatchesDeterministe {
             $pdf = $PdfItems[$matchIdx]
             $dU = $pdf.NetUnit - $sap.Price
             $dQ = $pdf.Qty - $sap.Qty
-            $statut = if ([Math]::Abs($dU) -gt $tolerance -or $dQ -ne 0) { "ECART" } else { "OK" }
+            $tolPrix = [Math]::Max($tolerance, 0.005 * $sap.Price)
+            $statut = if ([Math]::Abs($dU) -gt $tolPrix -or $dQ -ne 0) { "ECART" } else { "OK" }
             $resultats += [PSCustomObject]@{
                 SapLineNbr = $sap.LineNbr; SapArticle = $sap.Article; SapCodeManuf = $sap.CodeManuf
                 SapDesc = $sap.Desc; SapQty = $sap.Qty; SapPrice = $sap.Price
@@ -1572,8 +1590,8 @@ Exemple: MATCH|0|2|0.95|meme code normalise
                     $sap = $SapNonTrouves[$si]; $pdf = $PdfNonUtilises[$pi]
                     $dU = $pdf.NetUnit - $sap.Price
                     $dQ = $pdf.Qty - $sap.Qty
-                    $tolerance = $Script:ParamTolerancePrix
-                    $statut = if ([Math]::Abs($dU) -gt $tolerance -or $dQ -ne 0) { "ECART" } else { "OK" }
+                    $tolPrix = [Math]::Max($Script:ParamTolerancePrix, 0.005 * $sap.Price)
+                    $statut = if ([Math]::Abs($dU) -gt $tolPrix -or $dQ -ne 0) { "ECART" } else { "OK" }
                     $matches += [PSCustomObject]@{
                         SapLineNbr = $sap.LineNbr; SapArticle = $sap.Article; SapCodeManuf = $sap.CodeManuf
                         SapDesc = $sap.Desc; SapQty = $sap.Qty; SapPrice = $sap.Price
