@@ -1464,11 +1464,11 @@
 })();
 
 const FIREBASE_URL = "/api/firebase/";
-function fbFetch(path, opts) { return fbFetch( + path, opts); }
+function fbFetch(path, opts) { return fetch(FIREBASE_URL + path, opts); }
 
 // Mis a jour manuellement a chaque push de code sur GitHub (pas les donnees)
-const DERNIERE_MAJ_CODE = "2026-12-14 14:01";
-const DERNIERE_MAJ_PR = "PR #294";
+const DERNIERE_MAJ_CODE = "2026-12-14 15:45";
+const DERNIERE_MAJ_PR = "PR #296";
 document.addEventListener('drop', e => e.preventDefault());
 document.addEventListener('DOMContentLoaded', () => {
   const majEl = document.getElementById('derniereMaj');
@@ -4453,7 +4453,7 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
 <script>
 // ── NOTES POST-IT ──────────────────────────────────────────────────────────
 var mesNotes = [];
-var NOTES_URL = "https://gromec-outlook-vba-default-rtdb.firebaseio.com/gromec_vba/notes";
+var NOTES_URL = "/api/firebase/gromec_vba/notes";
 function escNote(s){ var d=document.createElement('span'); d.textContent=s; return d.innerHTML; }
 function chargerNotes(){
   fetch(NOTES_URL + '.json').then(function(r){return r.json();}).then(function(data){
