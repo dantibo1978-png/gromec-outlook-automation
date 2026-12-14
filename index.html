@@ -1204,6 +1204,19 @@
     </div>
     <p id="pasteNote" style="display:none;color:var(--muted);font-size:12px;margin:0 0 8px;">Mettre ici le copier-coller du tableau d'une commande fournisseur pour que les prix se changent dans SAP.</p>
     <textarea id="pasteZone" style="display:none;width:100%;height:180px;box-sizing:border-box;background:var(--panel-2);border:1px solid var(--rule);border-radius:8px;color:var(--text);font-family:'IBM Plex Mono',monospace;font-size:12px;padding:12px;resize:vertical;" placeholder="Collez ici le tableau copie depuis SAP (Ctrl+V)…"></textarea>
+    <div style="margin-top:14px;padding:12px;border:1px solid var(--rule);border-radius:8px;background:var(--panel-2);">
+      <label style="font-size:12px;color:var(--muted);font-weight:600;display:flex;align-items:center;gap:8px;cursor:pointer;">
+        <input type="checkbox" id="importPlanifie" style="accent-color:var(--accent);">
+        Planifier l'import pour plus tard
+      </label>
+      <div id="importPlanifieZone" style="display:none;margin-top:10px;display:none;">
+        <div style="display:flex;gap:8px;align-items:center;">
+          <input type="date" id="importDate" style="padding:6px 10px;border-radius:6px;border:1px solid var(--rule);background:var(--bg);color:var(--text);font-family:'IBM Plex Mono',monospace;font-size:13px;">
+          <input type="time" id="importHeure" value="06:00" style="padding:6px 10px;border-radius:6px;border:1px solid var(--rule);background:var(--bg);color:var(--text);font-family:'IBM Plex Mono',monospace;font-size:13px;">
+          <span style="font-size:12px;color:var(--muted);">heure de Montreal</span>
+        </div>
+      </div>
+    </div>
     <div id="importStatus" style="margin-top:14px;font-family:'IBM Plex Mono',monospace;font-size:13px;display:none;"></div>
     <div style="display:flex;gap:10px;margin-top:18px;justify-content:flex-end;">
       <button id="btnImportCancel" style="padding:8px 18px;border-radius:6px;border:1px solid var(--rule);background:var(--panel-2);color:var(--text);cursor:pointer;font-size:14px;">Annuler</button>
@@ -1445,8 +1458,8 @@
 const FIREBASE_URL = "https://gromec-outlook-vba-default-rtdb.firebaseio.com/";
 
 // Mis a jour manuellement a chaque push de code sur GitHub (pas les donnees)
-const DERNIERE_MAJ_CODE = "2026-12-11 10:51";
-const DERNIERE_MAJ_PR = "PR #280";
+const DERNIERE_MAJ_CODE = "2026-12-14 08:28";
+const DERNIERE_MAJ_PR = "PR #283";
 document.addEventListener('drop', e => e.preventDefault());
 document.addEventListener('DOMContentLoaded', () => {
   const majEl = document.getElementById('derniereMaj');
@@ -2859,8 +2872,26 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
     reader.readAsArrayBuffer(file);
   }
 
+  const chkPlanifie = document.getElementById('importPlanifie');
+  const zonePlanifie = document.getElementById('importPlanifieZone');
+  const inputDate = document.getElementById('importDate');
+  const inputHeure = document.getElementById('importHeure');
+  chkPlanifie.addEventListener('change', () => {
+    zonePlanifie.style.display = chkPlanifie.checked ? 'block' : 'none';
+    if (chkPlanifie.checked && !inputDate.value) {
+      const demain = new Date(); demain.setDate(demain.getDate() + 1);
+      inputDate.value = demain.toISOString().slice(0, 10);
+    }
+  });
+
   btnSend.addEventListener('click', async () => {
     if (!fileContent) return;
+
+    let planifiePour = '';
+    if (chkPlanifie.checked && inputDate.value) {
+      planifiePour = inputDate.value + 'T' + (inputHeure.value || '06:00') + ':00';
+    }
+
     btnSend.disabled = true; btnSend.textContent = 'Envoi...';
     status.style.display = 'block';
     status.style.color = 'var(--muted)';
@@ -2873,6 +2904,7 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
       date: new Date().toISOString(),
       statut: 'en_attente'
     };
+    if (planifiePour) payload.planifie_pour = planifiePour;
 
     try {
       const rep = await fetch(FIREBASE_URL + 'gromec_vba/imports_prix.json', {
@@ -2883,7 +2915,13 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
       if (!rep.ok) throw new Error('HTTP ' + rep.status);
       const result = await rep.json();
       status.style.color = 'var(--ok)';
-      status.textContent = 'Envoye! SyncDTW va traiter l\'import sous peu. (ID: ' + result.name + ')';
+      if (planifiePour) {
+        const d = new Date(planifiePour);
+        const opts = { year:'numeric', month:'long', day:'numeric', hour:'2-digit', minute:'2-digit', hour12:false };
+        status.textContent = 'Planifie pour le ' + d.toLocaleDateString('fr-CA', opts) + '. SyncDTW le traitera a ce moment. (ID: ' + result.name + ')';
+      } else {
+        status.textContent = 'Envoye! SyncDTW va traiter l\'import sous peu. (ID: ' + result.name + ')';
+      }
       btnSend.textContent = 'Fermer';
       btnSend.disabled = false;
       btnSend.onclick = () => { modal.style.display = 'none'; };

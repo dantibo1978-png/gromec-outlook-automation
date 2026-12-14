@@ -2021,6 +2021,19 @@ while ($true) {
                 }
                 if ($imp.statut -ne 'en_attente' -and $imp.statut -ne 'en_cours') { continue }
 
+                # Import planifie : on saute si l'heure n'est pas encore arrivee
+                if ($imp.planifie_pour) {
+                    try {
+                        $datePlanifiee = [datetime]::ParseExact($imp.planifie_pour, "yyyy-MM-dd'T'HH:mm:ss", $null)
+                        if ((Get-Date) -lt $datePlanifiee) {
+                            continue
+                        }
+                        Write-Log "INFO  Import prix planifie '$($imp.fichier)' : heure atteinte, traitement."
+                    } catch {
+                        Write-Log "WARN  Import prix '$($imp.fichier)' : date planifiee invalide '$($imp.planifie_pour)', traitement immediat."
+                    }
+                }
+
                 $nomFichier = $imp.fichier
                 Write-Log "INFO  Import prix dashboard : $nomFichier (cle: $cleIP)"
 
