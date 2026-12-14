@@ -14,7 +14,21 @@
 
 $xlsmPath = "U:\GromecOutlook\VentesPerte.xlsm"
 
-if (Test-Path $xlsmPath) { Remove-Item $xlsmPath -Force }
+# Fermer le classeur s'il est deja ouvert dans Excel (sinon Remove-Item echoue)
+if ((Get-Process Excel -ErrorAction SilentlyContinue) -and (Test-Path $xlsmPath)) {
+    try {
+        $tmpXl = [System.Runtime.InteropServices.Marshal]::GetActiveObject("Excel.Application")
+        foreach ($w in $tmpXl.Workbooks) {
+            if ($w.FullName -eq $xlsmPath) { $w.Close($false); break }
+        }
+        [System.Runtime.InteropServices.Marshal]::ReleaseComObject($tmpXl) | Out-Null
+    } catch {}
+    Start-Sleep -Milliseconds 500
+}
+if (Test-Path $xlsmPath) {
+    try { Remove-Item $xlsmPath -Force -ErrorAction Stop }
+    catch { Write-Host "ERREUR: impossible de supprimer $xlsmPath (fichier ouvert?) : $($_.Exception.Message)"; exit 1 }
+}
 
 $xl = New-Object -ComObject Excel.Application
 $xl.Visible = $true

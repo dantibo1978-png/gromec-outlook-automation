@@ -362,6 +362,7 @@ function sapUpdate(sql) {
 }
 
 function escSql(v) { return ('' + v).replace(/'/g, "''"); }
+function escHtml(v) { return ('' + (v == null ? '' : v)).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 
 function formatDate(d) {
   if (!d) return '';
@@ -405,7 +406,7 @@ async function searchClient() {
     }
     const client = infoR.donnees[0];
     document.getElementById('clientInfo').style.display = 'block';
-    document.getElementById('clientInfo').innerHTML = `<div class="info-box"><h3>${client.CardCode} — ${client.CardName || ''}</h3><div class="detail">Groupe: <span>${client.GroupCode || '-'}</span> | Devise: <span>${client.Currency || '-'}</span> | Tel: <span>${client.Phone1 || '-'}</span> | Courriel: <span>${client.E_Mail || '-'}</span></div></div>`;
+    document.getElementById('clientInfo').innerHTML = `<div class="info-box"><h3>${escHtml(client.CardCode)} — ${escHtml(client.CardName)}</h3><div class="detail">Groupe: <span>${client.GroupCode || '-'}</span> | Devise: <span>${client.Currency || '-'}</span> | Tel: <span>${client.Phone1 || '-'}</span> | Courriel: <span>${client.E_Mail || '-'}</span></div></div>`;
 
     // OSPP: ItemCode, CardCode, Price, Currency, Discount, ListNum, AutoUpdt, Valid, ValidFrom, ValidTo
     const spR = await sapQuery(`SELECT s."ItemCode", i."ItemName", s."Price", s."Currency", s."Discount", s."ListNum", s."AutoUpdt", s."Valid", s."ValidFrom", s."ValidTo" FROM "OSPP" s LEFT JOIN "OITM" i ON s."ItemCode" = i."ItemCode" WHERE s."CardCode" = '${escSql(code)}' ORDER BY s."ItemCode"`, 2000);
@@ -425,7 +426,7 @@ async function searchClient() {
       tbody.innerHTML = spR.donnees.map((r, i) => `<tr data-idx="${i}" data-card="${escSql(code)}" data-item="${escSql(r.ItemCode)}">
         <td><input type="checkbox" class="chkClient"></td>
         <td><a href="#" style="color:var(--accent)" onclick="document.getElementById('inputArticle').value='${r.ItemCode}';document.querySelectorAll('.tab')[1].click();searchArticle();return false">${r.ItemCode}</a></td>
-        <td style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${(r.ItemName||'').replace(/"/g,'&quot;')}">${r.ItemName || ''}</td>
+        <td style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${(r.ItemName||'').replace(/"/g,'&quot;')}">${escHtml(r.ItemName)}</td>
         <td><input type="number" step="0.01" value="${r.Price || 0}" data-field="Price" data-orig="${r.Price || 0}" onchange="markChanged(this)"></td>
         <td>${r.Currency || 'CAD'}</td>
         <td><input type="number" step="0.01" value="${r.Discount || 0}" data-field="Discount" data-orig="${r.Discount || 0}" onchange="markChanged(this)"></td>
@@ -584,7 +585,7 @@ async function searchArticle() {
     }
     const item = infoR.donnees[0];
     document.getElementById('articleInfo').style.display = 'block';
-    document.getElementById('articleInfo').innerHTML = `<div class="info-box"><h3>${item.ItemCode} — ${item.ItemName || ''}</h3><div class="detail">Groupe: <span>${item.ItmsGrpCod || '-'}</span> | Unite achat: <span>${item.BuyUnitMsr || '-'}</span> | Unite vente: <span>${item.SalUnitMsr || '-'}</span></div></div>`;
+    document.getElementById('articleInfo').innerHTML = `<div class="info-box"><h3>${escHtml(item.ItemCode)} — ${escHtml(item.ItemName)}</h3><div class="detail">Groupe: <span>${item.ItmsGrpCod || '-'}</span> | Unite achat: <span>${item.BuyUnitMsr || '-'}</span> | Unite vente: <span>${item.SalUnitMsr || '-'}</span></div></div>`;
 
     // ITM1 + OPLN: price per list with base list and factor
     const plR = await sapQuery(`SELECT p."PriceList", l."ListName", p."Price", p."Currency", l."BASE_NUM", l."Factor", l."IsGrossPrc" FROM "ITM1" p LEFT JOIN "OPLN" l ON p."PriceList" = l."ListNum" WHERE p."ItemCode" = '${escSql(code)}' ORDER BY p."PriceList"`, 100);
@@ -595,7 +596,7 @@ async function searchArticle() {
     if (plR.donnees && plR.donnees.length > 0) {
       plTbody.innerHTML = plR.donnees.map(r => `<tr data-list="${r.PriceList}" data-item="${escSql(code)}">
         <td>${r.PriceList}</td>
-        <td>${r.ListName || ''}</td>
+        <td>${escHtml(r.ListName)}</td>
         <td><input type="number" step="0.01" value="${r.Price != null ? Number(r.Price).toFixed(2) : 0}" data-field="Price" data-orig="${r.Price != null ? Number(r.Price).toFixed(2) : 0}" onchange="markChanged(this)"></td>
         <td>${r.Currency || ''}</td>
         <td>${r.BASE_NUM != null ? r.BASE_NUM : '-'}</td>
@@ -617,7 +618,7 @@ async function searchArticle() {
     if (spR.donnees && spCnt > 0) {
       spTbody.innerHTML = spR.donnees.map(r => `<tr data-card="${escSql(r.CardCode)}" data-item="${escSql(code)}">
         <td><a href="#" style="color:var(--accent)" onclick="document.getElementById('inputClient').value='${r.CardCode}';document.querySelectorAll('.tab')[0].click();searchClient();return false">${r.CardCode}</a></td>
-        <td style="max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${r.CardName || ''}</td>
+        <td style="max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtml(r.CardName)}</td>
         <td><input type="number" step="0.01" value="${r.Price || 0}" data-field="Price" data-orig="${r.Price || 0}" onchange="markChanged(this)"></td>
         <td>${r.Currency || 'CAD'}</td>
         <td><input type="number" step="0.01" value="${r.Discount || 0}" data-field="Discount" data-orig="${r.Discount || 0}" onchange="markChanged(this)"></td>
@@ -765,7 +766,7 @@ function renderListeDetail(data) {
   tbody.innerHTML = filtered.slice(0, 500).map(r => `<tr data-item="${escSql(r.ItemCode)}" data-list="${_listeDetailNum}">
     <td><input type="checkbox" class="chkListe"></td>
     <td><a href="#" style="color:var(--accent)" onclick="document.getElementById('inputArticle').value='${r.ItemCode}';document.querySelectorAll('.tab')[1].click();searchArticle();return false">${r.ItemCode}</a></td>
-    <td style="max-width:250px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${r.ItemName || ''}</td>
+    <td style="max-width:250px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtml(r.ItemName)}</td>
     <td><input type="number" step="0.01" value="${Number(r.Price).toFixed(2)}" data-field="Price" data-orig="${Number(r.Price).toFixed(2)}" onchange="markChanged(this)"></td>
     <td>${r.Currency || ''}</td>
   </tr>`).join('');

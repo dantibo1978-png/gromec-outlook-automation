@@ -356,7 +356,7 @@ function New-PDFBonDeCommande {
 
             # Revision legend
             [void]$sb.AppendLine("0.6 0.0 0.0 rg")
-            T $ml ($ny-30) "* Les lignes surlign`u{00e9}es en jaune ont `u{00e9}t`u{00e9} modifi`u{00e9}es. Les anciennes valeurs sont affich`u{00e9}es barr`u{00e9}es en rouge." "F3" 6.5
+            T $ml ($ny-30) "* Les lignes surlign${eAcute}es en jaune ont ${eAcute}t${eAcute} modifi${eAcute}es. Les anciennes valeurs sont affich${eAcute}es barr${eAcute}es en rouge." "F3" 6.5
             [void]$sb.AppendLine("0 0 0 rg")
         }
 

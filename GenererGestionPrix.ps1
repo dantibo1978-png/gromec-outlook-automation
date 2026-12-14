@@ -19,7 +19,10 @@ if ($procs -and (Test-Path $xlsmPath)) {
     } catch {}
     Start-Sleep -Milliseconds 500
 }
-if (Test-Path $xlsmPath) { Remove-Item $xlsmPath -Force }
+if (Test-Path $xlsmPath) {
+    try { Remove-Item $xlsmPath -Force -ErrorAction Stop }
+    catch { Write-Host "ERREUR: impossible de supprimer $xlsmPath (fichier ouvert?) : $($_.Exception.Message)"; exit 1 }
+}
 
 $xl = New-Object -ComObject Excel.Application
 $xl.Visible = $true

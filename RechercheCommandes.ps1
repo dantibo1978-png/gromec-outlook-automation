@@ -461,7 +461,7 @@ Sub SauvegarderExclusions()
     Dim lastRow As Long
     Dim filePath As String
 
-    filePath = "$($scriptDir.Replace('\','\\'))\\RechercheCommandes_exclusions.json"
+    filePath = "$($scriptDir.TrimEnd('\'))\RechercheCommandes_exclusions.json"
 
     Set wsRC = ThisWorkbook.Sheets("Recherche Commandes")
     Set wsP = ThisWorkbook.Sheets("Parametres")
@@ -474,7 +474,7 @@ Sub SauvegarderExclusions()
             v = Trim(wsRC.Cells(i, 1).Value)
             If Len(v) > 0 Then
                 If Len(poList) > 0 Then poList = poList & ","
-                poList = poList & """" & v & """"
+                poList = poList & """" & JsonEsc(v) & """"
             End If
         End If
     Next i
@@ -484,7 +484,7 @@ Sub SauvegarderExclusions()
         v = Trim(wsP.Cells(i, 3).Value)
         If Len(v) > 0 Then
             If Len(poList) > 0 Then poList = poList & ","
-            poList = poList & """" & v & """"
+            poList = poList & """" & JsonEsc(v) & """"
         End If
     Next i
 
@@ -495,7 +495,7 @@ Sub SauvegarderExclusions()
         v = Trim(wsP.Cells(i, 1).Value)
         If Len(v) > 0 Then
             If Len(crList) > 0 Then crList = crList & ","
-            crList = crList & """" & v & """"
+            crList = crList & """" & JsonEsc(v) & """"
         End If
     Next i
 
@@ -515,6 +515,10 @@ Sub SauvegarderExclusions()
            "Createurs exclus: " & IIf(Len(crList) > 0, crList, "(aucun)"), _
            vbInformation, "Recherche Commandes"
 End Sub
+
+Private Function JsonEsc(ByVal t As String) As String
+    JsonEsc = Replace(Replace(t, "\", "\\"), """", "\""")
+End Function
 "@
 
 try {

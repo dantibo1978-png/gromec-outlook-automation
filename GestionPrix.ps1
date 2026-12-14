@@ -73,6 +73,17 @@ function Get-RSCount {
     return [int][System.__ComObject].InvokeMember("RecordCount", "GetProperty", $null, $rs, $null)
 }
 
+function Format-SqlNum {
+    param($v)
+    if ($null -eq $v -or [string]$v -eq "") { return "0" }
+    $d = 0.0
+    if ($v -is [double] -or $v -is [int] -or $v -is [decimal]) { $d = [double]$v }
+    elseif (-not [double]::TryParse(([string]$v).Replace(',', '.'), [System.Globalization.NumberStyles]::Any, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$d)) {
+        throw "Valeur numerique invalide: '$v'"
+    }
+    return $d.ToString([System.Globalization.CultureInfo]::InvariantCulture)
+}
+
 function Move-RSNext {
     param($rs)
     [System.__ComObject].InvokeMember("MoveNext", "InvokeMethod", $null, $rs, $null)
@@ -185,11 +196,11 @@ Write-Host "  quit             - Quitter"
 Write-Host "============================================"
 Write-Host ""
 
-while ($true) {
-    $input = Read-Host "GestionPrix>"
-    if ([string]::IsNullOrWhiteSpace($input)) { continue }
+:boucle while ($true) {
+    $saisie = Read-Host "GestionPrix>"
+    if ([string]::IsNullOrWhiteSpace($saisie)) { continue }
 
-    $parts = $input.Trim() -split "\s+", 2
+    $parts = $saisie.Trim() -split "\s+", 2
     $cmd = $parts[0].ToLower()
     $arg = if ($parts.Count -gt 1) { $parts[1] } else { "" }
 
@@ -323,13 +334,14 @@ while ($true) {
                     $price = $wsClient.Cells($r, 3).Value2
                     $discount = $wsClient.Cells($r, 5).Value2
                     $listNum = $wsClient.Cells($r, 6).Value2
-                    $sql = "UPDATE ""OSPP"" SET ""Price"" = $price, ""Discount"" = $discount, ""ListNum"" = $listNum"
+                    $sql = "UPDATE ""OSPP"" SET ""Price"" = $(Format-SqlNum $price), ""Discount"" = $(Format-SqlNum $discount), ""ListNum"" = $([int](Format-SqlNum $listNum))"
                     $validTo = $wsClient.Cells($r, 10).Value2
                     if ($validTo -ne "" -and $validTo -ne $null) {
-                        $sql += ", ""ValidTo"" = '$([DateTime]$validTo | Get-Date -Format 'yyyy-MM-dd')'"
+                        $dtTo = if ($validTo -is [double]) { [DateTime]::FromOADate($validTo) } else { [DateTime]$validTo }
+                        $sql += ", ""ValidTo"" = '$($dtTo.ToString('yyyy-MM-dd'))'"
                     }
                     $sql += " WHERE ""CardCode"" = '$($code -replace "'","''")' AND ""ItemCode"" = '$($itemCode -replace "'","''")'"
-                    Run-SAPQuery $company $sql
+                    Run-SAPQuery $company $sql | Out-Null
                     $cnt++
                     $r++
                 }
@@ -349,8 +361,8 @@ while ($true) {
                 while ($wsArticle.Cells($r, 1).Value2 -ne "" -and $wsArticle.Cells($r, 1).Value2 -ne $null) {
                     $listNum = $wsArticle.Cells($r, 1).Value2
                     $price = $wsArticle.Cells($r, 3).Value2
-                    $sql = "UPDATE ""ITM1"" SET ""Price"" = $price WHERE ""ItemCode"" = '$($code -replace "'","''")' AND ""PriceList"" = $listNum"
-                    Run-SAPQuery $company $sql
+                    $sql = "UPDATE ""ITM1"" SET ""Price"" = $(Format-SqlNum $price) WHERE ""ItemCode"" = '$($code -replace "'","''")' AND ""PriceList"" = $([int](Format-SqlNum $listNum))"
+                    Run-SAPQuery $company $sql | Out-Null
                     $cnt++
                     $r++
                 }
@@ -373,7 +385,7 @@ while ($true) {
         "quit" {
             try { $company.Disconnect() } catch {}
             Write-Host "Deconnecte. Fermeture..."
-            break
+            break boucle
         }
 
         default {
