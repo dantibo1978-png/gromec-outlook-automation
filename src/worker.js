@@ -19,9 +19,16 @@ async function verifyToken(token, env) {
   if (parts.length !== 2) return false;
   const [payload, signature] = parts;
   const expected = await sha256(payload + ':' + env.AUTH_SECRET);
-  if (signature !== expected) return false;
+  if (!timingSafeEqual(signature, expected)) return false;
   const expires = parseInt(payload);
   return Date.now() < expires;
+}
+
+function timingSafeEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
 }
 
 function getAuthCookie(request) {
@@ -100,7 +107,7 @@ async function handleAuth(request, env) {
       return new Response(JSON.stringify({ error: 'Mot de passe requis' }), { status: 400, headers });
     }
     const hash = await sha256(password);
-    if (hash !== env.DASHBOARD_PASSWORD_HASH.toLowerCase()) {
+    if (!timingSafeEqual(hash, env.DASHBOARD_PASSWORD_HASH.toLowerCase())) {
       return new Response(JSON.stringify({ error: 'Mot de passe incorrect' }), { status: 401, headers });
     }
     const token = await createToken(env);
@@ -117,7 +124,6 @@ async function handleAuth(request, env) {
 
 async function handleDetectColumns(request, env) {
   const headers = {
-    'Access-Control-Allow-Origin': '*',
     'Content-Type': 'application/json'
   };
 
@@ -129,7 +135,7 @@ async function handleDetectColumns(request, env) {
     const body = await request.json();
     const { lignes } = body;
 
-    if (!lignes || !lignes.length) {
+    if (!Array.isArray(lignes) || !lignes.length) {
       return new Response(JSON.stringify({ error: 'Aucune ligne fournie' }), { status: 400, headers });
     }
 
@@ -170,7 +176,7 @@ ${echantillon}`
     }
 
     const data = await resp.json();
-    const texte = data.content[0].text.trim();
+    const texte = (data.content && data.content[0] && data.content[0].text || '').trim();
 
     const jsonMatch = texte.match(/\{[^}]+\}/);
     if (!jsonMatch) {
@@ -193,7 +199,6 @@ const FOURNISSEURS_CONNUS = {
 
 async function handleFetchPricelist(request) {
   const headers = {
-    'Access-Control-Allow-Origin': '*',
     'Content-Type': 'application/json'
   };
 

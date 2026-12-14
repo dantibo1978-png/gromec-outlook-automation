@@ -133,6 +133,37 @@ $BO_Recordset      = 300
 $BO_PurchaseOrders = 22
 $BO_Items          = 4
 
+# Convertit "3,30", "$3.30", "1 234,56", "1,234.56" en double (insensible a la culture)
+function ConvertTo-Nombre {
+    param($Texte)
+    $t = ([string]$Texte).Trim() -replace '[\$€£\s ]', ''
+    if ($t -eq '') { return $null }
+    $iC = $t.LastIndexOf(','); $iP = $t.LastIndexOf('.')
+    if ($iC -ge 0 -and $iP -ge 0) {
+        if ($iC -gt $iP) { $t = $t.Replace('.', '').Replace(',', '.') } else { $t = $t.Replace(',', '') }
+    } elseif ($iC -ge 0) {
+        $t = $t.Replace(',', '.')
+    }
+    return [double]::Parse($t, [System.Globalization.NumberStyles]::Float, [System.Globalization.CultureInfo]::InvariantCulture)
+}
+
+function Format-SqlTexte {
+    param($Texte)
+    return ([string]$Texte) -replace "'", "''"
+}
+
+function Get-DocNumSecurise {
+    param($DocNum)
+    $d = ([string]$DocNum) -replace '[^\d]', ''
+    if ($d -eq '') { throw "Numero de PO invalide : '$DocNum'" }
+    return $d
+}
+
+function Clear-ComObjet {
+    param($Objet)
+    if ($null -ne $Objet) { try { $null = [System.Runtime.InteropServices.Marshal]::ReleaseComObject($Objet) } catch {} }
+}
+
 function Connect-SAP {
     if ([string]::IsNullOrEmpty($SAP_User) -or [string]::IsNullOrEmpty($SAP_Password)) {
         throw "Credentials SAP manquants dans config.json (sap_user, sap_password)"
@@ -175,53 +206,66 @@ function Disconnect-SAP {
 
 function Get-DocEntryFromDocNum {
     param($Company, [string]$DocNum)
+    $docNumSur = Get-DocNumSecurise $DocNum
     $rs = $Company.GetBusinessObject($BO_Recordset)
-    $sql = "SELECT ""DocEntry"" FROM ""OPOR"" WHERE ""DocNum"" = $DocNum"
-    $null = [System.__ComObject].InvokeMember("DoQuery", [System.Reflection.BindingFlags]::InvokeMethod, $null, $rs, @($sql))
-    $count = [System.__ComObject].InvokeMember("RecordCount", [System.Reflection.BindingFlags]::GetProperty, $null, $rs, $null)
-    if ($count -eq 0) {
-        $null = [System.Runtime.InteropServices.Marshal]::ReleaseComObject($rs)
-        throw "PO DocNum $DocNum introuvable dans SAP"
+    try {
+        $sql = "SELECT ""DocEntry"" FROM ""OPOR"" WHERE ""DocNum"" = $docNumSur"
+        $null = [System.__ComObject].InvokeMember("DoQuery", [System.Reflection.BindingFlags]::InvokeMethod, $null, $rs, @($sql))
+        $count = [System.__ComObject].InvokeMember("RecordCount", [System.Reflection.BindingFlags]::GetProperty, $null, $rs, $null)
+        if ($count -eq 0) { throw "PO DocNum $docNumSur introuvable dans SAP" }
+        $fields = [System.__ComObject].InvokeMember("Fields", [System.Reflection.BindingFlags]::GetProperty, $null, $rs, $null)
+        $field = [System.__ComObject].InvokeMember("Item", [System.Reflection.BindingFlags]::InvokeMethod, $null, $fields, @("DocEntry"))
+        $val = [System.__ComObject].InvokeMember("Value", [System.Reflection.BindingFlags]::GetProperty, $null, $field, $null)
+        return [int]$val
+    } finally {
+        Clear-ComObjet $rs
     }
-    $fields = [System.__ComObject].InvokeMember("Fields", [System.Reflection.BindingFlags]::GetProperty, $null, $rs, $null)
-    $field = [System.__ComObject].InvokeMember("Item", [System.Reflection.BindingFlags]::InvokeMethod, $null, $fields, @("DocEntry"))
-    $val = [System.__ComObject].InvokeMember("Value", [System.Reflection.BindingFlags]::GetProperty, $null, $field, $null)
-    $null = [System.Runtime.InteropServices.Marshal]::ReleaseComObject($rs)
-    return [int]$val
 }
 
 function Update-POLines {
     param($Company, [int]$DocEntry, [array]$Articles, [bool]$CopierPrix, [bool]$CopierQty)
     $oPO = $Company.GetBusinessObject($BO_PurchaseOrders)
-    if (-not $oPO.GetByKey($DocEntry)) {
-        $err = $Company.GetLastErrorDescription()
-        $null = [System.Runtime.InteropServices.Marshal]::ReleaseComObject($oPO)
-        throw "Impossible de charger PO DocEntry $DocEntry : $err"
-    }
-    $modifie = $false
-    foreach ($a in $Articles) {
-        $lineNum = [int]$a.sapLigne - 1  # 0-indexed
-        $oPO.Lines.SetCurrentLine($lineNum)
-        if ($CopierPrix) {
-            $prix = if ($a.pdfPrix -and [double]$a.pdfPrix -gt 0) { [double]$a.pdfPrix } else { [double]$a.sapPrix }
-            $oPO.Lines.UnitPrice = [math]::Round($prix, 4)
-            $modifie = $true
+    try {
+        if (-not $oPO.GetByKey($DocEntry)) {
+            throw "Impossible de charger PO DocEntry $DocEntry : $($Company.GetLastErrorDescription())"
         }
-        if ($CopierQty) {
-            $qty = if ($a.pdfQty -and [int]$a.pdfQty -gt 0) { [int]$a.pdfQty } else { [int]$a.sapQty }
-            $oPO.Lines.Quantity = $qty
-            $modifie = $true
+        $nbLignes = $oPO.Lines.Count
+        $modifie = $false
+        foreach ($a in $Articles) {
+            $lineNum = [int]$a.sapLigne - 1  # 0-indexed
+            if ($lineNum -lt 0 -or $lineNum -ge $nbLignes) {
+                throw "Ligne $($a.sapLigne) hors limites (le PO a $nbLignes ligne(s))"
+            }
+            $oPO.Lines.SetCurrentLine($lineNum)
+            if ($CopierPrix) {
+                $prix = if ($a.pdfPrix -and [double]$a.pdfPrix -gt 0) { [double]$a.pdfPrix } else { [double]$a.sapPrix }
+                $oPO.Lines.UnitPrice = [math]::Round($prix, 4)
+                $modifie = $true
+            }
+            if ($CopierQty) {
+                $qty = if ($a.pdfQty -and [double]$a.pdfQty -gt 0) { [double]$a.pdfQty } else { [double]$a.sapQty }
+                $oPO.Lines.Quantity = $qty
+                $modifie = $true
+            }
         }
-    }
-    if ($modifie) {
-        $ret = $oPO.Update()
-        if ($ret -ne 0) {
-            $err = $Company.GetLastErrorDescription()
-            $null = [System.Runtime.InteropServices.Marshal]::ReleaseComObject($oPO)
-            throw "Erreur Update PO lignes : $err"
+        if ($modifie) {
+            $ret = $oPO.Update()
+            if ($ret -ne 0) { throw "Erreur Update PO lignes : $($Company.GetLastErrorDescription())" }
         }
+    } finally {
+        Clear-ComObjet $oPO
     }
-    $null = [System.Runtime.InteropServices.Marshal]::ReleaseComObject($oPO)
+}
+
+# Positionne la ligne de prix $NumListe sur l'objet Items ; retourne $true si trouvee
+function Select-LignePrix {
+    param($Item, [int]$NumListe)
+    $nb = $Item.PriceList.Count
+    for ($i = 0; $i -lt $nb; $i++) {
+        $Item.PriceList.SetCurrentLine($i)
+        if ($Item.PriceList.PriceList -eq $NumListe) { return $true }
+    }
+    return $false
 }
 
 function Update-PriceList2 {
@@ -233,31 +277,18 @@ function Update-PriceList2 {
         $prix = if ($a.pdfPrix -and [double]$a.pdfPrix -gt 0) { [double]$a.pdfPrix } else { [double]$a.sapPrix }
 
         $oItem = $Company.GetBusinessObject($BO_Items)
-        if (-not $oItem.GetByKey($itemCode)) {
-            $erreurs += "Article $itemCode introuvable"
-            $null = [System.Runtime.InteropServices.Marshal]::ReleaseComObject($oItem)
-            continue
+        try {
+            if (-not $oItem.GetByKey($itemCode)) { $erreurs += "Article $itemCode introuvable"; continue }
+            if (-not (Select-LignePrix -Item $oItem -NumListe 2)) { $erreurs += "Liste 2 introuvable pour $itemCode"; continue }
+            $oItem.PriceList.Price = [math]::Round($prix, 4)
+            $oItem.PriceList.Currency = '$'
+            $ret = $oItem.Update()
+            if ($ret -ne 0) { $erreurs += "Erreur Update $itemCode : $($Company.GetLastErrorDescription())" }
+        } catch {
+            $erreurs += "Erreur $itemCode : $($_.Exception.Message)"
+        } finally {
+            Clear-ComObjet $oItem
         }
-        $found = $false
-        for ($i = 0; $i -lt 100; $i++) {
-            $oItem.PriceList.SetCurrentLine($i)
-            if ($oItem.PriceList.PriceList -eq 2) {
-                $oItem.PriceList.Price = [math]::Round($prix, 4)
-                $oItem.PriceList.Currency = '$'
-                $found = $true
-                break
-            }
-        }
-        if (-not $found) {
-            $erreurs += "Liste 2 introuvable pour $itemCode"
-            $null = [System.Runtime.InteropServices.Marshal]::ReleaseComObject($oItem)
-            continue
-        }
-        $ret = $oItem.Update()
-        if ($ret -ne 0) {
-            $erreurs += "Erreur Update $itemCode : $($Company.GetLastErrorDescription())"
-        }
-        $null = [System.Runtime.InteropServices.Marshal]::ReleaseComObject($oItem)
     }
     if ($erreurs.Count -gt 0) {
         throw "Erreur(s) Price List 2 : $($erreurs -join ' | ')"
@@ -267,19 +298,16 @@ function Update-PriceList2 {
 function Set-ConfirmPO {
     param($Company, [int]$DocEntry)
     $oPO = $Company.GetBusinessObject($BO_PurchaseOrders)
-    if (-not $oPO.GetByKey($DocEntry)) {
-        $err = $Company.GetLastErrorDescription()
-        $null = [System.Runtime.InteropServices.Marshal]::ReleaseComObject($oPO)
-        throw "Impossible de charger PO DocEntry $DocEntry : $err"
+    try {
+        if (-not $oPO.GetByKey($DocEntry)) {
+            throw "Impossible de charger PO DocEntry $DocEntry : $($Company.GetLastErrorDescription())"
+        }
+        $oPO.UserFields.Fields.Item("U_NWR_ConfirmPO").Value = "Y"
+        $ret = $oPO.Update()
+        if ($ret -ne 0) { throw "Erreur ConfirmPO : $($Company.GetLastErrorDescription())" }
+    } finally {
+        Clear-ComObjet $oPO
     }
-    $oPO.UserFields.Fields.Item("U_NWR_ConfirmPO").Value = "Y"
-    $ret = $oPO.Update()
-    if ($ret -ne 0) {
-        $err = $Company.GetLastErrorDescription()
-        $null = [System.Runtime.InteropServices.Marshal]::ReleaseComObject($oPO)
-        throw "Erreur ConfirmPO : $err"
-    }
-    $null = [System.Runtime.InteropServices.Marshal]::ReleaseComObject($oPO)
 }
 
 function New-PORevisionDraft {
@@ -333,47 +361,38 @@ function Update-ItemPriceLists {
     for ($r = 2; $r -lt $lignes.Count; $r++) {
         $cols = $lignes[$r] -split "`t"
         if ($cols.Count -lt 3) { continue }
-        $itemCode  = $cols[0].Trim()
-        $plIndex   = if ($cols.Count -gt 1 -and $cols[1].Trim() -ne '') { [int]$cols[1].Trim() } else { -1 }
-        $plNum     = if ($cols.Count -gt 2 -and $cols[2].Trim() -ne '') { [int]$cols[2].Trim() } else { -1 }
-        $prix      = if ($cols.Count -gt 3 -and $cols[3].Trim() -ne '') { [double]($cols[3].Trim() -replace '[\$€£ ]','') } else { $null }
-        $currency  = if ($cols.Count -gt 4) { $cols[4].Trim() } else { '' }
-        $baseList  = if ($cols.Count -gt 5 -and $cols[5].Trim() -ne '') { [int]$cols[5].Trim() } else { $null }
-        $factor    = if ($cols.Count -gt 6 -and $cols[6].Trim() -ne '') { [double]($cols[6].Trim() -replace '[\$€£ ]','') } else { $null }
+        $itemCode = $cols[0].Trim()
         if ([string]::IsNullOrEmpty($itemCode)) { continue }
+        try {
+            $plNum    = if ($cols[2].Trim() -ne '') { [int](ConvertTo-Nombre $cols[2]) } else { -1 }
+            $prix     = if ($cols.Count -gt 3) { ConvertTo-Nombre $cols[3] } else { $null }
+            $currency = if ($cols.Count -gt 4) { $cols[4].Trim() } else { '' }
+            $baseList = if ($cols.Count -gt 5 -and $cols[5].Trim() -ne '') { [int](ConvertTo-Nombre $cols[5]) } else { $null }
+            $factor   = if ($cols.Count -gt 6) { ConvertTo-Nombre $cols[6] } else { $null }
+        } catch {
+            $erreurs += "Ligne $($r + 1) ($itemCode) : valeur numerique invalide"
+            continue
+        }
         if ($plNum -eq -1) { continue }
 
         $oItem = $Company.GetBusinessObject($BO_Items)
-        if (-not $oItem.GetByKey($itemCode)) {
-            $erreurs += "Article $itemCode introuvable"
-            $null = [System.Runtime.InteropServices.Marshal]::ReleaseComObject($oItem)
-            continue
-        }
-        $found = $false
-        for ($i = 0; $i -lt 100; $i++) {
-            $oItem.PriceList.SetCurrentLine($i)
-            if ($oItem.PriceList.PriceList -eq $plNum) {
-                if ($null -ne $baseList -and $null -ne $factor) {
-                    $oItem.PriceList.BasePriceList = $baseList
-                    $oItem.PriceList.Factor = [math]::Round($factor, 6)
-                } elseif ($null -ne $prix) {
-                    $oItem.PriceList.Price = [math]::Round($prix, 4)
-                    if ($currency -ne '') { $oItem.PriceList.Currency = $currency }
-                }
-                $found = $true
-                break
+        try {
+            if (-not $oItem.GetByKey($itemCode)) { $erreurs += "Article $itemCode introuvable"; continue }
+            if (-not (Select-LignePrix -Item $oItem -NumListe $plNum)) { $erreurs += "Liste $plNum introuvable pour $itemCode"; continue }
+            if ($null -ne $baseList -and $null -ne $factor) {
+                $oItem.PriceList.BasePriceList = $baseList
+                $oItem.PriceList.Factor = [math]::Round($factor, 6)
+            } elseif ($null -ne $prix) {
+                $oItem.PriceList.Price = [math]::Round($prix, 4)
+                if ($currency -ne '') { $oItem.PriceList.Currency = $currency }
             }
+            $ret = $oItem.Update()
+            if ($ret -ne 0) { $erreurs += "Erreur Update $itemCode liste $plNum : $($Company.GetLastErrorDescription())" }
+        } catch {
+            $erreurs += "Erreur $itemCode liste $plNum : $($_.Exception.Message)"
+        } finally {
+            Clear-ComObjet $oItem
         }
-        if (-not $found) {
-            $erreurs += "Liste $plNum introuvable pour $itemCode"
-            $null = [System.Runtime.InteropServices.Marshal]::ReleaseComObject($oItem)
-            continue
-        }
-        $ret = $oItem.Update()
-        if ($ret -ne 0) {
-            $erreurs += "Erreur Update $itemCode liste $plNum : $($Company.GetLastErrorDescription())"
-        }
-        $null = [System.Runtime.InteropServices.Marshal]::ReleaseComObject($oItem)
     }
     if ($erreurs.Count -gt 0) { throw "Erreur(s) prix : $($erreurs -join ' | ')" }
 }
@@ -392,12 +411,16 @@ function Update-SpecialPrices {
 
     for ($r = 2; $r -lt $lineRows.Count; $r++) {
         $cols = $lineRows[$r] -split "`t"
-        if ($cols.Count -lt 2) { continue }
+        if ($cols.Count -lt 3) { continue }
         try {
-            $cardCode = $cols[0].Trim()
-            $itemCode = $cols[1].Trim()
-            $prix     = if ($cols.Count -gt 2 -and $cols[2].Trim() -ne '') { [double]$cols[2].Trim() } else { continue }
-            if ([string]::IsNullOrEmpty($cardCode) -or [string]::IsNullOrEmpty($itemCode)) { continue }
+            $cardCodeBrut = $cols[0].Trim()
+            $itemCodeBrut = $cols[1].Trim()
+            if ([string]::IsNullOrEmpty($cardCodeBrut) -or [string]::IsNullOrEmpty($itemCodeBrut)) { continue }
+            $prix = ConvertTo-Nombre $cols[2]
+            if ($null -eq $prix) { continue }
+            $cardCode = Format-SqlTexte $cardCodeBrut
+            $itemCode = Format-SqlTexte $itemCodeBrut
+            $prix = $prix.ToString([System.Globalization.CultureInfo]::InvariantCulture)
 
             $sqlCheck = "SELECT COUNT(*) AS ""CNT"" FROM ""OSPP"" WHERE ""CardCode"" = '$cardCode' AND ""ItemCode"" = '$itemCode'"
             [System.__ComObject].InvokeMember("DoQuery", [System.Reflection.BindingFlags]::InvokeMethod, $null, $rs, @($sqlCheck))
@@ -413,10 +436,10 @@ function Update-SpecialPrices {
                 [System.__ComObject].InvokeMember("DoQuery", [System.Reflection.BindingFlags]::InvokeMethod, $null, $rs, @($sqlIns))
             }
         } catch {
-            $erreurs += "$cardCode/$itemCode : $($_.Exception.Message)"
+            $erreurs += "$($cols[0].Trim())/$($cols[1].Trim()) : $($_.Exception.Message)"
         }
     }
-    $null = [System.Runtime.InteropServices.Marshal]::ReleaseComObject($rs)
+    Clear-ComObjet $rs
     if ($erreurs.Count -gt 0) { throw "Erreur(s) prix speciaux : $($erreurs -join ' | ')" }
 }
 
@@ -424,22 +447,22 @@ function Update-ItemLeadTimes {
     param($Company, [array]$Items)
     $erreurs = @()
     foreach ($item in $Items) {
-        $itemCode = $item.ItemCode
-        $leadTime = [int]$item.LeadTime
+        $itemCode = [string]$item.ItemCode
+        if ($itemCode -eq '') { continue }
         $oItem = $Company.GetBusinessObject($BO_Items)
-        if (-not $oItem.GetByKey($itemCode)) {
-            $erreurs += "Article $itemCode introuvable"
-            $null = [System.Runtime.InteropServices.Marshal]::ReleaseComObject($oItem)
-            continue
+        try {
+            $leadTime = [int]$item.LeadTime
+            if (-not $oItem.GetByKey($itemCode)) { $erreurs += "Article $itemCode introuvable"; continue }
+            $oItem.PlanningData.PlanningSystem = 0
+            $oItem.PlanningData.Procurement = 1
+            $oItem.PlanningData.OrderInterval = $leadTime
+            $ret = $oItem.Update()
+            if ($ret -ne 0) { $erreurs += "Erreur $itemCode : $($Company.GetLastErrorDescription())" }
+        } catch {
+            $erreurs += "Erreur $itemCode : $($_.Exception.Message)"
+        } finally {
+            Clear-ComObjet $oItem
         }
-        $oItem.PlanningData.PlanningSystem = 0
-        $oItem.PlanningData.Procurement = 1
-        $oItem.PlanningData.OrderInterval = $leadTime
-        $ret = $oItem.Update()
-        if ($ret -ne 0) {
-            $erreurs += "Erreur $itemCode : $($Company.GetLastErrorDescription())"
-        }
-        $null = [System.Runtime.InteropServices.Marshal]::ReleaseComObject($oItem)
     }
     if ($erreurs.Count -gt 0) { throw "Erreur(s) LeadTime : $($erreurs -join ' | ')" }
 }
@@ -448,23 +471,22 @@ function Update-POShipDates {
     param($Company, [string]$DocNum, [string]$DateLivraison, [array]$LignesPO)
     [int]$docEntry = Get-DocEntryFromDocNum -Company $Company -DocNum $DocNum
     $oPO = $Company.GetBusinessObject($BO_PurchaseOrders)
-    if (-not $oPO.GetByKey($docEntry)) {
-        $err = $Company.GetLastErrorDescription()
-        $null = [System.Runtime.InteropServices.Marshal]::ReleaseComObject($oPO)
-        throw "Impossible de charger PO DocEntry $docEntry : $err"
+    try {
+        if (-not $oPO.GetByKey($docEntry)) {
+            throw "Impossible de charger PO DocEntry $docEntry : $($Company.GetLastErrorDescription())"
+        }
+        $nbLignes = $oPO.Lines.Count
+        foreach ($ln in $LignesPO) {
+            $lineNum = [int]$ln - 1
+            if ($lineNum -lt 0 -or $lineNum -ge $nbLignes) { continue }
+            $oPO.Lines.SetCurrentLine($lineNum)
+            $oPO.Lines.ShipDate = $DateLivraison
+        }
+        $ret = $oPO.Update()
+        if ($ret -ne 0) { throw "Erreur Update ShipDate PO $DocNum : $($Company.GetLastErrorDescription())" }
+    } finally {
+        Clear-ComObjet $oPO
     }
-    foreach ($ln in $LignesPO) {
-        $lineNum = [int]$ln - 1
-        $oPO.Lines.SetCurrentLine($lineNum)
-        $oPO.Lines.ShipDate = $DateLivraison
-    }
-    $ret = $oPO.Update()
-    if ($ret -ne 0) {
-        $err = $Company.GetLastErrorDescription()
-        $null = [System.Runtime.InteropServices.Marshal]::ReleaseComObject($oPO)
-        throw "Erreur Update ShipDate PO $DocNum : $err"
-    }
-    $null = [System.Runtime.InteropServices.Marshal]::ReleaseComObject($oPO)
 }
 
 function Update-ItemFullbox {
@@ -493,13 +515,16 @@ function Update-ItemFullbox {
     $erreurs = @()
     for ($r = 2; $r -lt $lignes.Count; $r++) {
         $cols = $lignes[$r] -split "`t"
+        if ($cols.Count -le $colItemCode) { continue }
         $itemCode = $cols[$colItemCode].Trim()
         if ([string]::IsNullOrEmpty($itemCode)) { continue }
         $escapedCode = $itemCode -replace "'","''"
 
         $sets = @()
         if ($colPurPack -ge 0 -and $cols.Count -gt $colPurPack -and $cols[$colPurPack].Trim() -ne '') {
-            $sets += """PurPackUn"" = $([int]$cols[$colPurPack].Trim())"
+            try {
+                $sets += """PurPackUn"" = $((ConvertTo-Nombre $cols[$colPurPack]).ToString([System.Globalization.CultureInfo]::InvariantCulture))"
+            } catch { $erreurs += "PurPackUn invalide pour $itemCode" }
         }
         if ($colQryGroup -ge 0 -and $cols.Count -gt $colQryGroup -and $cols[$colQryGroup].Trim() -ne '') {
             $val = $cols[$colQryGroup].Trim()
@@ -512,7 +537,7 @@ function Update-ItemFullbox {
             $sets += """QryGroup2"" = $qryVal"
         }
         if ($colNwrType -ge 0 -and $cols.Count -gt $colNwrType -and $cols[$colNwrType].Trim() -ne '') {
-            $nwr = $cols[$colNwrType].Trim()
+            $nwr = Format-SqlTexte $cols[$colNwrType].Trim()
             $sets += """U_NWR_Type"" = '$nwr'"
         }
         if ($colSuppCatNum -ge 0 -and $cols.Count -gt $colSuppCatNum -and $cols[$colSuppCatNum].Trim() -ne '') {
@@ -530,8 +555,12 @@ function Update-ItemFullbox {
             $null = [System.Runtime.InteropServices.Marshal]::ReleaseComObject($rs)
         }
 
+        $minVal = $null
         if ($colMinStock -ge 0 -and $cols.Count -gt $colMinStock -and $cols[$colMinStock].Trim() -ne '') {
-            $minVal = [double]$cols[$colMinStock].Trim()
+            try { $minVal = (ConvertTo-Nombre $cols[$colMinStock]).ToString([System.Globalization.CultureInfo]::InvariantCulture) }
+            catch { $erreurs += "MinStock invalide pour $itemCode" }
+        }
+        if ($null -ne $minVal) {
             $sqlW = "UPDATE ""OITW"" SET ""MinStock"" = $minVal WHERE ""ItemCode"" = '$escapedCode' AND ""WhsCode"" = '10'"
             $rsW = $Company.GetBusinessObject($BO_Recordset)
             try {
@@ -542,8 +571,12 @@ function Update-ItemFullbox {
             $null = [System.Runtime.InteropServices.Marshal]::ReleaseComObject($rsW)
         }
 
+        $prixVal = $null
         if ($colPrixListe2 -ge 0 -and $cols.Count -gt $colPrixListe2 -and $cols[$colPrixListe2].Trim() -ne '') {
-            $prixVal = [double]$cols[$colPrixListe2].Trim()
+            try { $prixVal = (ConvertTo-Nombre $cols[$colPrixListe2]).ToString([System.Globalization.CultureInfo]::InvariantCulture) }
+            catch { $erreurs += "PrixListe2 invalide pour $itemCode" }
+        }
+        if ($null -ne $prixVal) {
             $sqlP = "UPDATE ""ITM1"" SET ""Price"" = $prixVal WHERE ""ItemCode"" = '$escapedCode' AND ""PriceList"" = 2"
             $rsP = $Company.GetBusinessObject($BO_Recordset)
             try {
@@ -645,6 +678,10 @@ function Flush-Logs {
         $Script:LogBuffer.Clear()
     } catch {
         Write-Host "[FLUSH-LOGS ERREUR] $($_.Exception.Message)"
+        # Firebase injoignable longtemps : ne pas laisser le buffer grossir sans fin
+        if ($Script:LogBuffer.Count -gt 2000) {
+            $Script:LogBuffer.RemoveRange(0, $Script:LogBuffer.Count - 1000)
+        }
     }
     $Script:DernierFlushLogs = Get-Date
 }
@@ -657,10 +694,15 @@ function Invoke-PurgeVieuxLogs {
         $cutoff = (Get-Date).AddDays(-$Script:ParamPurgeLogsJours).ToString("yyyy-MM-dd HH:mm:ss")
         $logs = Invoke-RestMethod -Uri "$FirebaseUrl/gromec_vba/logs.json?orderBy=%22ts%22&endAt=%22$cutoff%22" -Method Get -TimeoutSec 20
         if ($null -eq $logs -or $logs -eq "null") { return }
+        # Suppression groupee : un PATCH avec des valeurs null efface les cles
+        # (1 requete par lot de 200 au lieu d'1 requete par entree)
+        $cles = @($logs.PSObject.Properties.Name)
         $nb = 0
-        foreach ($cle in $logs.PSObject.Properties.Name) {
-            $null = Invoke-RestMethod -Uri "$FirebaseUrl/gromec_vba/logs/$cle.json" -Method Delete -TimeoutSec 10
-            $nb++
+        for ($i = 0; $i -lt $cles.Count; $i += 200) {
+            $lot = @{}
+            foreach ($c in $cles[$i..([Math]::Min($i + 199, $cles.Count - 1))]) { $lot[$c] = $null }
+            $null = Invoke-RestMethod -Uri "$FirebaseUrl/gromec_vba/logs.json" -Method Patch -Body ($lot | ConvertTo-Json -Compress) -ContentType "application/json" -TimeoutSec 20
+            $nb += $lot.Count
         }
         if ($nb -gt 0) { Write-Log "INFO  Purge logs : $nb entree(s) de plus de $($Script:ParamPurgeLogsJours) jours supprimee(s)." }
     } catch {}
@@ -774,7 +816,7 @@ function Write-FichierLignesDTW {
 
         $qty = if ($CopierQty) {
             $v = if ($a.pdfQty -and $a.pdfQty -gt 0) { $a.pdfQty } else { $a.sapQty }
-            [string][int]$v
+            [string][double]$v
         } else { "" }
 
         $Lignes += "${DocNum}${Tab}${lineNum}${Tab}${Tab}${Tab}${qty}${Tab}${Tab}${prix}"
@@ -1156,14 +1198,21 @@ function Convert-HtmlVersPDF {
         "--no-pdf-header-footer",
         "`"$uriFichier`""
     )
-    $proc = Start-Process -FilePath $edge -ArgumentList $argsList -Wait -PassThru -WindowStyle Hidden
+    # Attente bornee : -Wait pouvait bloquer la boucle principale indefiniment
+    # si Edge restait accroche (mise a jour, profil verrouille, etc.)
+    $proc = Start-Process -FilePath $edge -ArgumentList $argsList -PassThru -WindowStyle Hidden
+    if (-not $proc.WaitForExit(90000)) {
+        try { $proc.Kill() } catch {}
+        Write-Log "WARN  Edge headless bloque plus de 90 s -- processus tue."
+    }
 
     # Edge headless peut prendre un instant a finir d'ecrire le fichier
     $attente = 0
     while (-not (Test-Path $CheminPdfDest) -and $attente -lt 10) { Start-Sleep -Milliseconds 500; $attente++ }
 
     if (-not (Test-Path $CheminPdfDest)) {
-        throw "Echec de la generation PDF (code de sortie Edge: $($proc.ExitCode))."
+        $code = ""; try { $code = $proc.ExitCode } catch {}
+        throw "Echec de la generation PDF (code de sortie Edge: $code)."
     }
 }
 
@@ -1195,12 +1244,12 @@ function New-HtmlBonCommandeRevise {
         $i++
         $prixSap = [double]$a.sapPrix
         $prixConfirme = if ($a.pdfPrix -and [double]$a.pdfPrix -gt 0) { [double]$a.pdfPrix } else { $prixSap }
-        $qteSap = [int]$a.sapQty
-        $qteConfirmee = if ($a.pdfQty -and [int]$a.pdfQty -gt 0) { [int]$a.pdfQty } else { $qteSap }
+        $qteSap = [double]$a.sapQty
+        $qteConfirmee = if ($a.pdfQty -and [double]$a.pdfQty -gt 0) { [double]$a.pdfQty } else { $qteSap }
         $total = [math]::Round($prixConfirme * $qteConfirmee, 2)
         $sousTotal += $total
 
-        $modifie = ([math]::Abs($prixConfirme - $prixSap) -gt 0.001) -or ($qteConfirmee -ne $qteSap)
+        $modifie = ([math]::Abs($prixConfirme - $prixSap) -gt 0.001) -or ([math]::Abs($qteConfirmee - $qteSap) -gt 0.0001)
         $classe = if ($modifie) { "alt modifie" } elseif ($i % 2 -eq 0) { "alt" } else { "" }
 
         $articleAffiche = $a.sapArticle -replace '^0+(?=.)', ''
@@ -1520,11 +1569,24 @@ try {
 # crash + redemarrage manuel sans fermer l'ancienne instance), ce qui pourrait
 # dupliquer un import DTW pour le meme PO. Le mutex est relache automatiquement
 # par Windows si le processus se termine, meme anormalement.
+$FichierPidSync = Join-Path (Split-Path $PSCommandPath) "SyncDTW.pid"
 $Script:MutexInstance = New-Object System.Threading.Mutex($false, "Global\GromecSyncDTW_InstanceUnique")
-if (-not $Script:MutexInstance.WaitOne(0)) {
-    Write-Log "AVERT une autre instance de SyncDTW.ps1 tourne deja - arret de cette copie."
+$Script:MutexAcquis = $false
+try {
+    $Script:MutexAcquis = $Script:MutexInstance.WaitOne(0)
+} catch [System.Threading.AbandonedMutexException] {
+    # L'instance precedente a ete tuee sans liberer le verrou : on en herite
+    $Script:MutexAcquis = $true
+    Write-Log "INFO  Verrou d'une instance precedente terminee anormalement recupere."
+}
+if (-not $Script:MutexAcquis) {
+    $pidAutre = ""
+    try { if (Test-Path $FichierPidSync) { $pidAutre = (Get-Content $FichierPidSync -Raw).Trim() } } catch {}
+    $infoPid = if ($pidAutre) { " (PID $pidAutre -- Stop-Process -Id $pidAutre pour l'arreter)" } else { "" }
+    Write-Log "AVERT une autre instance de SyncDTW.ps1 tourne deja$infoPid - arret de cette copie."
     exit 0
 }
+try { Set-Content -Path $FichierPidSync -Value $PID -Encoding ASCII } catch {}
 
 Write-Log "INFO  SyncDTW.ps1 demarre. Poll toutes les ${IntervalleSecondes}s."
 
@@ -1797,6 +1859,7 @@ function Invoke-ScanCourrielsManques {
 $Script:ProgrammeActif = $true
 $Script:DernierCheckActif = [datetime]::MinValue
 
+try {
 while ($true) {
   try {
     # Flush les logs bufferises toutes les 60s
@@ -1955,6 +2018,12 @@ while ($true) {
             $estOK     = ($entree.statut -eq 'OK')
             $estResolu = ($entree.statut -eq 'ECART' -and $entree.resolu -eq $true)
             if (-not $estOK -and -not $estResolu) { continue }
+            # Apres un echec, ne retenter qu'une fois par heure (sinon connexion SAP a chaque cycle de 20 s)
+            if ($entree.syncSAPErreur -and $entree.syncSAPDate) {
+                try {
+                    if (((Get-Date) - [datetime]$entree.syncSAPDate).TotalMinutes -lt 60) { continue }
+                } catch {}
+            }
             $dejaSync = $false
             if ($entree.PSObject.Properties.Name -contains 'syncSAP') {
                 $dejaSync = [bool]$entree.syncSAP
@@ -2024,7 +2093,16 @@ while ($true) {
                 # Import planifie : on saute si l'heure n'est pas encore arrivee
                 if ($imp.planifie_pour) {
                     try {
-                        $datePlanifiee = [datetime]::ParseExact($imp.planifie_pour, "yyyy-MM-dd'T'HH:mm:ss", $null)
+                        $pp = ([string]$imp.planifie_pour).Trim()
+                        $inv = [System.Globalization.CultureInfo]::InvariantCulture
+                        if ($pp -match '(Z|[+-]\d{2}:?\d{2})$') {
+                            # ISO avec fuseau (ex: 2027-01-04T13:00:00Z) -> heure locale
+                            $datePlanifiee = [DateTimeOffset]::Parse($pp, $inv).LocalDateTime
+                        } else {
+                            # Heure locale (Montreal) envoyee par le dashboard
+                            $formats = [string[]]@("yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ss.fff", "yyyy-MM-dd'T'HH:mm", "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm")
+                            $datePlanifiee = [datetime]::ParseExact($pp, $formats, $inv, [System.Globalization.DateTimeStyles]::None)
+                        }
                         if ((Get-Date) -lt $datePlanifiee) {
                             continue
                         }
@@ -2110,8 +2188,9 @@ while ($true) {
                     try {
                         $companySQ = Connect-SAP
                         $rs = $companySQ.GetBusinessObject($BO_Recordset)
-                        $sql = $req.sql
-                        if ($sql -notmatch '(?i)^\s*SELECT') { throw "Seules les requetes SELECT sont permises" }
+                        $sql = [string]$req.sql
+                        if ($sql -notmatch '(?i)^\s*SELECT\s') { throw "Seules les requetes SELECT sont permises" }
+                        if ($sql -match ';|--|/\*') { throw "Requete refusee : ';', '--' et '/*' interdits" }
                         [System.__ComObject].InvokeMember("DoQuery", [System.Reflection.BindingFlags]::InvokeMethod, $null, $rs, @($sql))
                         $count = [int][System.__ComObject].InvokeMember("RecordCount", [System.Reflection.BindingFlags]::GetProperty, $null, $rs, $null)
                         $rows = @()
@@ -2122,7 +2201,7 @@ while ($true) {
                             $fld = [System.__ComObject].InvokeMember("Item", [System.Reflection.BindingFlags]::InvokeMethod, $null, $flds, @($f))
                             $colNames += [string][System.__ComObject].InvokeMember("Name", [System.Reflection.BindingFlags]::GetProperty, $null, $fld, $null)
                         }
-                        $maxRows = if ($req.limite) { [int]$req.limite } else { 500 }
+                        $maxRows = if ($req.limite) { [Math]::Min([int]$req.limite, 5000) } else { 500 }
                         for ($i = 0; $i -lt [Math]::Min($count, $maxRows); $i++) {
                             $row = @{}
                             for ($f = 0; $f -lt $nbFields; $f++) {
@@ -2194,8 +2273,12 @@ while ($true) {
                     try {
                         $companyUpd = Connect-SAP
                         $rs = $companyUpd.GetBusinessObject($BO_Recordset)
-                        $sql = $upd.sql
-                        if ($sql -match '(?i)^\s*(DROP|TRUNCATE|ALTER|CREATE|DELETE\s+FROM\s+"(?!OSPP|SPP1))') { throw "Operation SQL non permise" }
+                        $sql = [string]$upd.sql
+                        # Liste blanche : seules les operations emises par outils/gestion-prix.html
+                        # (Firebase est accessible publiquement, on ne fait pas confiance au SQL recu)
+                        $permis = '(?i)^\s*(UPDATE\s+"(OSPP|ITM1)"\s+SET\s|INSERT\s+INTO\s+"OSPP"\s*\(|DELETE\s+FROM\s+"OSPP"\s+WHERE\s)'
+                        if ($sql -notmatch $permis) { throw "Operation SQL non permise (seuls UPDATE OSPP/ITM1, INSERT OSPP, DELETE OSPP)" }
+                        if ($sql -match ';|--|/\*') { throw "Operation SQL refusee : ';', '--' et '/*' interdits" }
                         [System.__ComObject].InvokeMember("DoQuery", [System.Reflection.BindingFlags]::InvokeMethod, $null, $rs, @($sql))
                         $null = [System.Runtime.InteropServices.Marshal]::ReleaseComObject($rs)
                         $okJson = @{ statut = 'ok'; date_traitement = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ss") } | ConvertTo-Json -Compress
@@ -2329,10 +2412,15 @@ while ($true) {
                         continue
                     }
 
+                    $sapCoSD = $null
                     try {
                         $sapCoSD = Connect-SAP
-                        Update-POShipDates -Company $sapCoSD -DocNum $docNum -DateLivraison $dateLivr -LignesPO $lignesPO
-                        Disconnect-SAP -Company $sapCoSD
+                        try {
+                            Update-POShipDates -Company $sapCoSD -DocNum $docNum -DateLivraison $dateLivr -LignesPO $lignesPO
+                        } finally {
+                            Disconnect-SAP -Company $sapCoSD
+                            $sapCoSD = $null
+                        }
                         $maintenant = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ss")
 
                         Write-Log "INFO  Sync ShipDate BC $docNum : $dateLivr applique sur $($lignesPO.Count) ligne(s) via DI API." "" $docNum
@@ -2340,7 +2428,6 @@ while ($true) {
                             -Method Patch -Body (@{ statut = 'ok'; date_traitement = $maintenant } | ConvertTo-Json -Compress) `
                             -ContentType "application/json" -TimeoutSec 5
                     } catch {
-                        try { if ($sapCoSD -and $sapCoSD.Connected) { Disconnect-SAP -Company $sapCoSD } } catch {}
                         $maintenant = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ss")
                         Write-Log "ERREUR Sync ShipDate BC ${docNum} : $($_.Exception.Message)" "" $docNum
                         Invoke-RestMethod -Uri "$FirebaseUrl/gromec_vba/sap_shipdate_a_synchroniser/$cleSD.json" `
@@ -2372,13 +2459,18 @@ while ($true) {
 
                 Write-Log "INFO  Import Fullbox : $($impFB.nbArticles) article(s) (cle: $cleFB)"
 
+                $sapCoFB = $null
                 try {
                     Invoke-RestMethod -Uri "$FirebaseUrl/gromec_vba/imports_fullbox/$cleFB.json" `
                         -Method Patch -Body '{"statut":"en_cours"}' -ContentType "application/json" -TimeoutSec 5
 
                     $sapCoFB = Connect-SAP
-                    Update-ItemFullbox -Company $sapCoFB -Contenu $impFB.contenu
-                    Disconnect-SAP -Company $sapCoFB
+                    try {
+                        Update-ItemFullbox -Company $sapCoFB -Contenu $impFB.contenu
+                    } finally {
+                        Disconnect-SAP -Company $sapCoFB
+                        $sapCoFB = $null
+                    }
                     $maintenant = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ss")
 
                     Write-Log "INFO  Import Fullbox : OK via DI API."
@@ -2387,7 +2479,6 @@ while ($true) {
                         -Body (@{ statut = 'ok'; date_traitement = $maintenant } | ConvertTo-Json -Compress) `
                         -ContentType "application/json" -TimeoutSec 5
                 } catch {
-                    try { if ($sapCoFB -and $sapCoFB.Connected) { Disconnect-SAP -Company $sapCoFB } } catch {}
                     Write-Log "ERREUR Import Fullbox '$cleFB' : $($_.Exception.Message)"
                     try {
                         Invoke-RestMethod -Uri "$FirebaseUrl/gromec_vba/imports_fullbox/$cleFB.json" `
@@ -2409,4 +2500,11 @@ while ($true) {
 
   try { Flush-Logs } catch { Write-Host "[FLUSH CRASH] $($_.Exception.Message)" }
   try { Start-Sleep -Seconds $IntervalleSecondes } catch {}
+}
+} finally {
+    # Arret propre (Ctrl+C, fermeture) : liberer le verrou pour la prochaine instance
+    try { Flush-Logs } catch {}
+    try { Remove-Item $FichierPidSync -Force -ErrorAction SilentlyContinue } catch {}
+    try { $Script:MutexInstance.ReleaseMutex() } catch {}
+    try { $Script:MutexInstance.Dispose() } catch {}
 }

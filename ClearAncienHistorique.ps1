@@ -25,6 +25,7 @@ $ErrorActionPreference = "Stop"
 if ([string]::IsNullOrWhiteSpace($FirebaseUrl)) {
     throw "FIREBASE_DB_URL n'est pas défini. Configure-le comme secret GitHub Actions (sans slash final), ex: https://gromec-outlook-vba-default-rtdb.firebaseio.com"
 }
+$FirebaseUrl = $FirebaseUrl.TrimEnd('/')
 $NoeudHistorique = "$FirebaseUrl/gromec_vba/historique.json"
 $DateLimite = (Get-Date).AddDays(-$JoursRetention)
 Write-Host "=== Nettoyage historique Firebase ==="

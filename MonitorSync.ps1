@@ -14,6 +14,19 @@ function Write-MonitorLog($msg) {
 }
 
 function Is-SyncRunning {
+    # Source de verite : le verrou (mutex) que SyncDTW.ps1 detient tant qu'il tourne.
+    # La ligne de commande seule donnait des faux positifs (ex: console -NoExit
+    # restee ouverte apres l'arret du script).
+    $m = $null
+    try {
+        if ([System.Threading.Mutex]::TryOpenExisting("Global\GromecSyncDTW_InstanceUnique", [ref]$m)) {
+            $m.Dispose()
+            return $true
+        }
+        return $false
+    } catch [System.UnauthorizedAccessException] {
+        return $true
+    } catch {}
     $procs = Get-WmiObject Win32_Process -Filter "Name='powershell.exe'" 2>$null
     foreach ($p in $procs) {
         if ($p.CommandLine -and $p.CommandLine -like "*SyncDTW*" -and $p.CommandLine -notlike "*MonitorSync*") {
@@ -25,9 +38,13 @@ function Is-SyncRunning {
 
 function Start-Sync {
     Write-MonitorLog "RELANCE SyncDTW.ps1"
-    Start-Process powershell -ArgumentList "-File `"$syncScript`"" -WindowStyle Hidden
-    Start-Sleep -Seconds 5
-    if (Is-SyncRunning) {
+    Start-Process powershell -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$syncScript`"" -WindowStyle Hidden
+    $ok = $false
+    for ($i = 0; $i -lt 6 -and -not $ok; $i++) {
+        Start-Sleep -Seconds 5
+        $ok = Is-SyncRunning
+    }
+    if ($ok) {
         Write-MonitorLog "OK SyncDTW demarre avec succes"
     } else {
         Write-MonitorLog "ERREUR SyncDTW n'a pas demarre"

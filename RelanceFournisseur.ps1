@@ -133,8 +133,8 @@ function Invoke-TraitementFile {
     }
     if ($null -eq $file) { return }
 
-    $jobs = $file.PSObject.Properties | Where-Object { $_.Value.statut -eq "attente" }
-    if (-not $jobs -or $jobs.Count -eq 0) { return }
+    $jobs = @($file.PSObject.Properties | Where-Object { $_.Value.statut -eq "attente" })
+    if ($jobs.Count -eq 0) { return }
 
     Write-Log "$($jobs.Count) relance(s) en attente dans la file."
 
@@ -162,7 +162,9 @@ function Invoke-TraitementFile {
         $cheminPdf = $null
         try {
             $bytes = [Convert]::FromBase64String($job.pdfBase64)
-            $nomPdf = if ($job.pdfNom) { $job.pdfNom } else { "Relance_$cle.pdf" }
+            $nomPdf = if ($job.pdfNom) { [System.IO.Path]::GetFileName([string]$job.pdfNom) } else { "" }
+            foreach ($ch in [System.IO.Path]::GetInvalidFileNameChars()) { $nomPdf = $nomPdf.Replace([string]$ch, "_") }
+            if ([string]::IsNullOrWhiteSpace($nomPdf)) { $nomPdf = "Relance_$cle.pdf" }
             $cheminPdf = Join-Path $DossierTemp $nomPdf
             [System.IO.File]::WriteAllBytes($cheminPdf, $bytes)
         } catch {
@@ -171,6 +173,7 @@ function Invoke-TraitementFile {
             continue
         }
 
+        $mail = $null
         try {
             $mail = $Outlook.CreateItem(0)  # olMailItem
             $mail.To = $dest
@@ -187,6 +190,7 @@ function Invoke-TraitementFile {
             Write-Log "Echec envoi Outlook pour '$fournisseur' : $($_.Exception.Message)" "ERREUR"
             Set-StatutJob -Cle $cle -Statut "erreur" -Erreur $_.Exception.Message
         } finally {
+            if ($mail) { try { [System.Runtime.InteropServices.Marshal]::ReleaseComObject($mail) | Out-Null } catch {} ; $mail = $null }
             if ($cheminPdf -and (Test-Path $cheminPdf)) { Remove-Item $cheminPdf -Force -ErrorAction SilentlyContinue }
         }
     }

@@ -34,17 +34,28 @@ function Write-WatchdogLog {
     } catch {}
 }
 
-# Verifier si SyncDTW tourne
-$syncRunning = $false
-try {
-    $procs = Get-WmiObject Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue
-    foreach ($p in $procs) {
-        if ($p.CommandLine -and $p.CommandLine -like "*SyncDTW*") {
-            $syncRunning = $true
-            break
+function Test-SyncActif {
+    # Source de verite : le verrou (mutex) que SyncDTW.ps1 detient tant qu'il tourne.
+    $m = $null
+    try {
+        if ([System.Threading.Mutex]::TryOpenExisting("Global\GromecSyncDTW_InstanceUnique", [ref]$m)) {
+            $m.Dispose()
+            return $true
         }
-    }
-} catch {}
+        return $false
+    } catch [System.UnauthorizedAccessException] {
+        return $true
+    } catch {}
+    try {
+        $procs = Get-WmiObject Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue
+        foreach ($p in $procs) {
+            if ($p.CommandLine -and $p.CommandLine -like "*SyncDTW*") { return $true }
+        }
+    } catch {}
+    return $false
+}
+
+$syncRunning = Test-SyncActif
 
 if ($syncRunning) {
     # Tout va bien, ne rien faire
@@ -56,18 +67,14 @@ Write-WatchdogLog "SyncDTW ne tourne pas - relance en cours..."
 
 try {
     Start-Process powershell -ArgumentList @(
-        "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", $syncScript
+        "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", "`"$syncScript`""
     ) -WindowStyle Hidden
-    Start-Sleep -Seconds 5
 
-    # Verifier que ca a demarre
+    # Le verrou est pris apres l'auto-update et la synchro des domaines : laisser le temps
     $ok = $false
-    $procs = Get-WmiObject Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue
-    foreach ($p in $procs) {
-        if ($p.CommandLine -and $p.CommandLine -like "*SyncDTW*") {
-            $ok = $true
-            break
-        }
+    for ($i = 0; $i -lt 6 -and -not $ok; $i++) {
+        Start-Sleep -Seconds 5
+        $ok = Test-SyncActif
     }
     if ($ok) {
         Write-WatchdogLog "SyncDTW relance avec succes."

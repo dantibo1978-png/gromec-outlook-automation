@@ -1210,7 +1210,7 @@
         <input type="checkbox" id="importPlanifie" style="accent-color:var(--accent);">
         Planifier l'import pour plus tard
       </label>
-      <div id="importPlanifieZone" style="display:none;margin-top:10px;display:none;">
+      <div id="importPlanifieZone" style="display:none;margin-top:10px;">
         <div style="display:flex;gap:8px;align-items:center;">
           <input type="date" id="importDate" style="padding:6px 10px;border-radius:6px;border:1px solid var(--rule);background:var(--bg);color:var(--text);font-family:'IBM Plex Mono',monospace;font-size:13px;">
           <input type="time" id="importHeure" value="06:00" style="padding:6px 10px;border-radius:6px;border:1px solid var(--rule);background:var(--bg);color:var(--text);font-family:'IBM Plex Mono',monospace;font-size:13px;">
@@ -1466,8 +1466,8 @@
 const FIREBASE_URL = "https://gromec-outlook-vba-default-rtdb.firebaseio.com/";
 
 // Mis a jour manuellement a chaque push de code sur GitHub (pas les donnees)
-const DERNIERE_MAJ_CODE = "2026-12-14 10:39";
-const DERNIERE_MAJ_PR = "PR #289";
+const DERNIERE_MAJ_CODE = "2026-12-14 13:26";
+const DERNIERE_MAJ_PR = "PR #290";
 document.addEventListener('drop', e => e.preventDefault());
 document.addEventListener('DOMContentLoaded', () => {
   const majEl = document.getElementById('derniereMaj');
@@ -1677,7 +1677,7 @@ function rendreStats(){
     const type = d.dtw_copierPrix && d.dtw_copierQty ? 'Prix + Qté' : d.dtw_copierPrix ? 'Prix' : 'Quantités';
     return `<div class="panneau-dtw-ligne ${estBloque ? 'panneau-dtw-bloque' : ''}">
       <div class="panneau-dtw-info">
-        <strong>${d.fournisseur || '?'}</strong> · BC ${d.numeroCommande || '?'} · ${type}
+        <strong>${escLog(d.fournisseur || '?')}</strong> · BC ${escLog(d.numeroCommande || '?')} · ${type}
         <span class="panneau-dtw-duree">${duree}</span>
       </div>
       <div class="panneau-dtw-actions">
@@ -1891,7 +1891,7 @@ function rendreFiche(d){
     if (enAttenteRetry){
       retryHtml = `
         <div class="retry-pending">
-          <span>⏳ Numéro fourni : ${d.numeroBCManuel || '—'}</span>
+          <span>⏳ Numéro fourni : ${escLog(d.numeroBCManuel || '—')}</span>
           <button class="retry-btn" style="margin-left:12px;" onclick="event.stopPropagation(); relancerMaintenant('${d.id}')">🔄 Relancer maintenant</button>
         </div>`;
     } else {
@@ -1910,11 +1910,11 @@ function rendreFiche(d){
       <div class="fiche-head" onclick="toggleFiche('${d.id}')">
         <span class="stamp ${d.resolu ? 'stamp-ok' : 'stamp-attente'}">${d.resolu ? 'RÉSOLU' : 'NON TROUVÉ'}</span>
         <div class="fiche-info">
-          <p class="fiche-fournisseur">${d.fournisseur || 'Expéditeur inconnu'}</p>
+          <p class="fiche-fournisseur">${escLog(d.fournisseur || 'Expéditeur inconnu')}</p>
           <div class="fiche-meta">
             <span>${fmtDate(d.date)}</span>
             <span class="sep">·</span>
-            <span>${(d.sujet||'').substring(0,60)}</span>
+            <span>${escLog((d.sujet||'').substring(0,60))}</span>
           </div>
         </div>
         ${!d.resolu ? `<label class="resolu-toggle resolu-inline" onclick="event.stopPropagation()"><input type="checkbox" onchange="toggleResolu('${d.id}', this.checked)"><span>Résolu</span></label>` : ''}
@@ -1925,8 +1925,8 @@ function rendreFiche(d){
         <div class="detail-inner">
           <div class="non-apparie-box">
             <p class="titre">⚠️ Cette confirmation n'a pas pu être appariée automatiquement</p>
-            <p class="detail"><b>Raison :</b> ${raisonTexte}</p>
-            ${d.numeroBCRecherche ? `<p class="detail"><b>Numéro de BC recherché :</b> ${d.numeroBCRecherche}</p>` : `<p class="detail"><b>Numéro de BC recherché :</b> aucun trouvé dans le sujet, le corps ou le PDF</p>`}
+            <p class="detail"><b>Raison :</b> ${escLog(raisonTexte)}</p>
+            ${d.numeroBCRecherche ? `<p class="detail"><b>Numéro de BC recherché :</b> ${escLog(d.numeroBCRecherche)}</p>` : `<p class="detail"><b>Numéro de BC recherché :</b> aucun trouvé dans le sujet, le corps ou le PDF</p>`}
             <p class="detail"><b>Où regarder :</b> ouvrez le courriel ci-dessous, retrouvez le numéro de commande Gromec, puis cherchez ce numéro dans Éléments envoyés pour confirmer manuellement.</p>
             ${lienOutlook ? `<a class="outlook-link" href="${lienOutlook}">📧 Ouvrir le courriel dans Outlook</a>` : ''}
             ${retryHtml}
@@ -1955,8 +1955,8 @@ function rendreFiche(d){
     return `<tr class="${classeRow}">
       <td><input type="checkbox" class="ligne-check" data-ligne="${a.sapLigne}" ${cochee} onclick="event.stopPropagation()" onchange="enregistrerCaseEtat(event, '${d.id}', ${a.sapLigne})"></td>
       <td>${a.sapLigne ?? ''}</td>
-      <td>${a.sapArticle ?? ''}</td>
-      <td class="desc">${a.sapDesc ?? ''}</td>
+      <td>${escLog(a.sapArticle ?? '')}</td>
+      <td class="desc">${escLog(a.sapDesc ?? '')}</td>
       <td>${a.sapQty ?? ''} / <input type="number" class="qty-edit" value="${a.pdfQty ?? 0}" onclick="event.stopPropagation()" onchange="modifierQuantite(event, '${d.id}', ${a.sapLigne}, this.value)"></td>
       <td class="${diffQtyClass}">${a.diffQty ?? 0}</td>
       <td>${fmtPrix(a.sapPrix, d.devise)} / <input type="number" step="0.0001" class="prix-edit" value="${a.pdfPrix ?? 0}" onclick="event.stopPropagation()" onchange="modifierPrix(event, '${d.id}', ${a.sapLigne}, this.value)"></td>
@@ -2018,7 +2018,7 @@ function rendreFiche(d){
   } else if (dtwStatut === 'ok'){
     msgStatutHtml = `<div class="dtw-statut-msg visible ok">✓ Dernier import DTW complété avec succès — ${d.dtw_traiteLe ? fmtDate(d.dtw_traiteLe) : ''}.</div>`;
   } else if (dtwStatut === 'erreur'){
-    msgStatutHtml = `<div class="dtw-statut-msg visible erreur">✗ Erreur DTW : ${d.dtw_erreur || 'inconnue'}</div>`;
+    msgStatutHtml = `<div class="dtw-statut-msg visible erreur">✗ Erreur DTW : ${escLog(d.dtw_erreur || 'inconnue')}</div>`;
   }
 
   const articlesJson = JSON.stringify(articles).replace(/"/g,'&quot;');
@@ -2047,13 +2047,13 @@ function rendreFiche(d){
       <span class="stamp ${d.statut === 'RECLASSE_IGNORER' ? 'stamp-conteste' : d.contestation ? 'stamp-conteste' : estOK ? 'stamp-ok' : 'stamp-ecart'}">${d.statut === 'RECLASSE_IGNORER' ? 'IGNORÉ (reclassé)' : d.contestation ? 'CONTESTÉ' : estOK ? (d.statut === 'OK_PARTIEL' ? 'CONFORME (partiel)' : 'CONFORME') : 'ÉCART'}</span>
       ${d.poReviseRequis ? '<span class="stamp stamp-po-revise">Confirmation requise</span>' : ''}
       <div class="fiche-info">
-        <p class="fiche-fournisseur">${d.fournisseur || 'Fournisseur inconnu'}</p>
+        <p class="fiche-fournisseur">${escLog(d.fournisseur || 'Fournisseur inconnu')}</p>
         <div class="fiche-meta">
           <span>${fmtDate(d.date)}</span>
           <span class="sep">·</span>
-          <span>BC ${d.numeroCommande || '—'}</span>
+          <span>BC ${escLog(d.numeroCommande || '—')}</span>
           <span class="sep">·</span>
-          <span>${(d.sujet||'').substring(0,60)}</span>
+          <span>${escLog((d.sujet||'').substring(0,60))}</span>
         </div>
       </div>
       <span class="fiche-ecarts ${!estOK ? 'ecarts-some' : 'ecarts-zero'}">${estOriginellementEcart ? (estOK ? 'Résolu' : (() => { const n = articles.filter(a => a.statut === 'ECART').length; return n + ' écart' + (n!==1?'s':''); })()) : 'Conforme'}</span>
@@ -2266,7 +2266,7 @@ function genererContestationHtml(d, estOK){
     const typeTxt = {faux_ok:'Faux conforme — il y a des écarts', faux_ecart:'Faux écart — c\'est conforme', mauvais_mode:'Mauvais mode d\'analyse', retraiter:'Retraiter la commande', pas_confirmation:'Pas une confirmation — email classé par erreur'}[c.type] || c.type;
     return `<div class="contester-row">
       <span class="conteste-badge">Contesté : ${typeTxt}</span>
-      ${c.raison ? `<span style="font-size:12px;color:var(--muted);margin-left:8px;">${c.raison}</span>` : ''}
+      ${c.raison ? `<span style="font-size:12px;color:var(--muted);margin-left:8px;">${escLog(c.raison)}</span>` : ''}
       <span style="font-size:11px;color:var(--muted-2);margin-left:8px;">${c.date ? fmtDate(c.date) : ''}</span>
     </div>`;
   }
@@ -2879,6 +2879,7 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
     zone.style.display = 'block';
     try {
       const rep = await fetch(FIREBASE_URL + 'gromec_vba/imports_prix.json');
+      if (!rep.ok) throw new Error('HTTP ' + rep.status);
       const data = await rep.json();
       if (!data) { zone.style.display = 'none'; return; }
       const pending = Object.entries(data).filter(([,v]) => v.statut === 'en_attente');
@@ -2891,7 +2892,7 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
         const info = document.createElement('div');
         const nomFichier = imp.fichier || 'Import';
         const dateEnvoi = new Date(imp.date).toLocaleDateString('fr-CA', optDate);
-        let detail = '<b>' + nomFichier + '</b><br><span style="color:var(--muted);">Envoye le ' + dateEnvoi + '</span>';
+        let detail = '<b>' + escLog(nomFichier) + '</b><br><span style="color:var(--muted);">Envoye le ' + dateEnvoi + '</span>';
         if (imp.planifie_pour) {
           const dp = new Date(imp.planifie_pour);
           detail += '<br><span style="color:var(--accent);">Planifie pour le ' + dp.toLocaleDateString('fr-CA', optDate) + '</span>';
@@ -2906,7 +2907,8 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
           if (!confirm('Annuler cet import?\n' + nomFichier)) return;
           btnDel.disabled = true; btnDel.textContent = '...';
           try {
-            await fetch(FIREBASE_URL + 'gromec_vba/imports_prix/' + cle + '.json', { method: 'DELETE' });
+            const repDel = await fetch(FIREBASE_URL + 'gromec_vba/imports_prix/' + cle + '.json', { method: 'DELETE' });
+            if (!repDel.ok) throw new Error('HTTP ' + repDel.status);
             div.remove();
             if (liste.children.length === 0) zone.style.display = 'none';
           } catch(e) { btnDel.textContent = 'Erreur'; }
@@ -2939,7 +2941,7 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
       fileContent = text;
       const lines = text.split(/\r?\n/).filter(l => l.trim() !== '');
       const nbArticles = Math.max(0, lines.length - 2);
-      dropLabel.innerHTML = '<span style="color:var(--ok);">' + fileName + '</span><br><span style="color:var(--muted);font-size:12px;">' + nbArticles + ' ligne(s) de donnees</span>';
+      dropLabel.innerHTML = '<span style="color:var(--ok);">' + escLog(fileName) + '</span><br><span style="color:var(--muted);font-size:12px;">' + nbArticles + ' ligne(s) de donnees</span>';
       btnSend.disabled = false; btnSend.style.opacity = '1';
     };
     reader.readAsArrayBuffer(file);
@@ -3067,7 +3069,7 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
       const buf = new Uint8Array(e.target.result);
       txtContent = (buf[0] === 0xFF && buf[1] === 0xFE) ? new TextDecoder('utf-16le').decode(buf) : new TextDecoder('utf-8').decode(buf);
       const nb = txtContent.split(/\r?\n/).filter(l => l.trim() !== '').length;
-      dropLabel.innerHTML = '<span style="color:var(--ok);">' + file.name + '</span> — ' + nb + ' ligne(s)';
+      dropLabel.innerHTML = '<span style="color:var(--ok);">' + escLog(file.name) + '</span> — ' + nb + ' ligne(s)';
       majBtnLancer();
     };
     reader.readAsArrayBuffer(file);
@@ -3428,7 +3430,7 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
       for (const {cle, domaine} of sorted) {
         const chip = document.createElement('span');
         chip.className = 'param-chip';
-        chip.innerHTML = domaine + '<button class="btn-chip-del" title="Supprimer">&times;</button>';
+        chip.innerHTML = escLog(domaine) + '<button class="btn-chip-del" title="Supprimer">&times;</button>';
         chip.querySelector('.btn-chip-del').addEventListener('click', async () => {
           await fetch(FB + 'no_delivro/' + cle + '.json', {method:'DELETE'});
           chargerNoDelivro();
@@ -3667,7 +3669,7 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
   async function lireEscompte(file) {
     const ext = file.name.toLowerCase().split('.').pop();
     if (ext === 'pdf') {
-      escDropLabel.innerHTML = '<span style="color:var(--warn);">' + file.name + '</span><br><span style="font-size:11px;color:var(--muted);">Extraction du texte du PDF en cours…</span>';
+      escDropLabel.innerHTML = '<span style="color:var(--warn);">' + escLog(file.name) + '</span><br><span style="font-size:11px;color:var(--muted);">Extraction du texte du PDF en cours…</span>';
       try {
         if (!window.pdfjsLib) {
           const m = await import('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.4.168/pdf.min.mjs');
@@ -3697,12 +3699,12 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
         }
         escZone.value = texte;
         const nb = texte.split(/\r?\n/).filter(l => l.trim() !== '').length;
-        escDropLabel.innerHTML = '<span style="color:var(--ok);">' + file.name + '</span> — ' + nb + ' ligne(s) extraites (' + pdf.numPages + ' page' + (pdf.numPages > 1 ? 's' : '') + ')';
+        escDropLabel.innerHTML = '<span style="color:var(--ok);">' + escLog(file.name) + '</span> — ' + nb + ' ligne(s) extraites (' + pdf.numPages + ' page' + (pdf.numPages > 1 ? 's' : '') + ')';
       } catch(err) {
         escDropLabel.innerHTML = '<span style="color:var(--ecart);">Erreur: ' + err.message + '</span>';
       }
     } else if (['xlsx','xls'].includes(ext)) {
-      escDropLabel.innerHTML = '<span style="color:var(--warn);">' + file.name + '</span><br><span style="font-size:11px;color:var(--muted);">Lecture Excel en cours…</span>';
+      escDropLabel.innerHTML = '<span style="color:var(--warn);">' + escLog(file.name) + '</span><br><span style="font-size:11px;color:var(--muted);">Lecture Excel en cours…</span>';
       const reader = new FileReader();
       reader.onload = async e => {
         try {
@@ -3719,7 +3721,7 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
           const text = XLSX.utils.sheet_to_csv(ws, { FS: '\t' });
           escZone.value = text;
           const nb = text.split(/\r?\n/).filter(l => l.trim() !== '').length;
-          escDropLabel.innerHTML = '<span style="color:var(--ok);">' + file.name + '</span> — ' + nb + ' ligne(s)';
+          escDropLabel.innerHTML = '<span style="color:var(--ok);">' + escLog(file.name) + '</span> — ' + nb + ' ligne(s)';
         } catch(err) {
           escDropLabel.innerHTML = '<span style="color:var(--ecart);">Erreur Excel : ' + err.message + '</span>';
         }
@@ -3732,7 +3734,7 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
         const text = (buf[0] === 0xFF && buf[1] === 0xFE) ? new TextDecoder('utf-16le').decode(buf) : new TextDecoder('utf-8').decode(buf);
         escZone.value = text;
         const nb = text.split(/\r?\n/).filter(l => l.trim() !== '').length;
-        escDropLabel.innerHTML = '<span style="color:var(--ok);">' + file.name + '</span> — ' + nb + ' ligne(s)';
+        escDropLabel.innerHTML = '<span style="color:var(--ok);">' + escLog(file.name) + '</span> — ' + nb + ' ligne(s)';
       };
       reader.readAsArrayBuffer(file);
     } else {
@@ -3779,7 +3781,7 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
     gererListe.innerHTML = sorted.map(([nom, nb]) =>
       '<label style="display:flex;align-items:center;gap:8px;padding:6px 12px;cursor:pointer;font-size:13px;color:var(--text);border-bottom:1px solid var(--rule);">' +
       '<input type="checkbox" data-nom="' + nom.replace(/"/g, '&quot;') + '" ' + (fournMasques.has(nom) ? '' : 'checked') + ' style="accent-color:var(--accent);width:15px;height:15px;flex-shrink:0;">' +
-      '<span style="flex:1;">' + nom + '</span>' +
+      '<span style="flex:1;">' + escLog(nom) + '</span>' +
       '<span style="color:var(--muted);font-size:11px;">' + nb + '</span></label>'
     ).join('');
     gererOverlay.style.display = 'flex';
@@ -3813,7 +3815,7 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
     const nbMasques = fournisseursMap.size - sorted.length;
     const label = '— Choisir un fournisseur (' + sorted.length + ')' + (nbMasques > 0 ? ' · ' + nbMasques + ' masqué(s)' : '') + ' —';
     fournSelect.innerHTML = '<option value="">' + label + '</option>' +
-      sorted.map(([nom, nb]) => '<option value="' + nom.replace(/"/g, '&quot;') + '">' + nom + ' (' + nb + ')</option>').join('');
+      sorted.map(([nom, nb]) => '<option value="' + nom.replace(/"/g, '&quot;') + '">' + escLog(nom) + ' (' + nb + ')</option>').join('');
     fournCount.textContent = '';
     fournisseurDetecte = null;
     majBtnAnalyser();
@@ -3885,7 +3887,7 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
       if (data.fichiers && data.fichiers.length > 0) {
         enLigneStatus.style.color = 'var(--accent)';
         const listeHtml = data.fichiers.slice(0, 20).map(f =>
-          '<span class="plf-fichier-en-ligne" data-url="' + f.url + '" data-nom="' + f.nom + '" style="cursor:pointer;text-decoration:underline;display:block;margin:2px 0;font-size:12px;color:var(--accent);">' + f.nom + '</span>'
+          '<span class="plf-fichier-en-ligne" data-url="' + escLog(f.url).replace(/"/g,'&quot;') + '" data-nom="' + escLog(f.nom).replace(/"/g,'&quot;') + '" style="cursor:pointer;text-decoration:underline;display:block;margin:2px 0;font-size:12px;color:var(--accent);">' + escLog(f.nom) + '</span>'
         ).join('');
         enLigneStatus.innerHTML = '<b>' + fournisseur + '</b> — ' + data.fichiers.length + ' fichier(s) trouvé(s). Cliquez sur celui à charger :<br>' + listeHtml;
         enLigneStatus.querySelectorAll('.plf-fichier-en-ligne').forEach(el => {
@@ -3920,7 +3922,7 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
         majBtnAnalyser();
       } else {
         enLigneStatus.style.color = 'var(--warn)';
-        enLigneStatus.innerHTML = '<b>' + nom + '</b> — format binaire (PDF/Excel). <a href="' + url + '" target="_blank" style="color:var(--accent);">Ouvrir dans un nouvel onglet</a> puis collez le contenu.';
+        enLigneStatus.innerHTML = '<b>' + nom + '</b> — format binaire (PDF/Excel). <a href="' + (/^https?:\/\//i.test(url) ? escLog(url).replace(/"/g,'&quot;') : '#') + '" target="_blank" rel="noopener" style="color:var(--accent);">Ouvrir dans un nouvel onglet</a> puis collez le contenu.';
       }
     } catch (e) {
       enLigneStatus.style.color = 'var(--ecart)';
@@ -3991,7 +3993,7 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
       fichierFournContenu = texte;
       fournZone.value = texte;
       const nb = texte.split(/\r?\n/).filter(l => l.trim() !== '').length;
-      dropLabel.innerHTML = '<span style="color:var(--ok);">' + file.name + '</span> — ' + nb + ' ligne(s) extraites du PDF (' + pdf.numPages + ' page' + (pdf.numPages > 1 ? 's' : '') + ')';
+      dropLabel.innerHTML = '<span style="color:var(--ok);">' + escLog(file.name) + '</span> — ' + nb + ' ligne(s) extraites du PDF (' + pdf.numPages + ' page' + (pdf.numPages > 1 ? 's' : '') + ')';
       majBtnAnalyser();
     } catch(err) {
       dropLabel.innerHTML = '<span style="color:var(--ecart);">Erreur lecture PDF: ' + err.message + '</span><br><span style="font-size:11px;color:var(--muted);">Collez le contenu manuellement dans la zone texte ci-dessous</span>';
@@ -4006,12 +4008,12 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
       return;
     }
     if (ext === 'pdf'){
-      dropLabel.innerHTML = '<span style="color:var(--warn);">' + file.name + '</span><br><span style="font-size:11px;color:var(--muted);">Extraction du texte du PDF en cours…</span>';
+      dropLabel.innerHTML = '<span style="color:var(--warn);">' + escLog(file.name) + '</span><br><span style="font-size:11px;color:var(--muted);">Extraction du texte du PDF en cours…</span>';
       extrairePDF(file);
       return;
     }
     if (ext === 'xlsx' || ext === 'xls'){
-      dropLabel.innerHTML = '<span style="color:var(--warn);">' + file.name + '</span><br><span style="font-size:11px;color:var(--muted);">Lecture du fichier Excel en cours…</span>';
+      dropLabel.innerHTML = '<span style="color:var(--warn);">' + escLog(file.name) + '</span><br><span style="font-size:11px;color:var(--muted);">Lecture du fichier Excel en cours…</span>';
       const reader = new FileReader();
       reader.onload = async e => {
         try {
@@ -4029,10 +4031,10 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
           fichierFournContenu = text;
           fournZone.value = text;
           const nb = text.split(/\r?\n/).filter(l => l.trim() !== '').length;
-          dropLabel.innerHTML = '<span style="color:var(--ok);">' + file.name + '</span> — ' + nb + ' ligne(s)';
+          dropLabel.innerHTML = '<span style="color:var(--ok);">' + escLog(file.name) + '</span> — ' + nb + ' ligne(s)';
           majBtnAnalyser();
         } catch (err) {
-          dropLabel.innerHTML = '<span style="color:var(--ecart);">' + file.name + '</span><br><span style="font-size:11px;">Erreur lecture Excel : ' + err.message + '. Ouvrez dans Excel, Ctrl+A, Ctrl+C, collez ci-dessous.</span>';
+          dropLabel.innerHTML = '<span style="color:var(--ecart);">' + escLog(file.name) + '</span><br><span style="font-size:11px;">Erreur lecture Excel : ' + err.message + '. Ouvrez dans Excel, Ctrl+A, Ctrl+C, collez ci-dessous.</span>';
         }
       };
       reader.readAsArrayBuffer(file);
@@ -4045,7 +4047,7 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
       fichierFournContenu = text;
       fournZone.value = text;
       const nb = text.split(/\r?\n/).filter(l => l.trim() !== '').length;
-      dropLabel.innerHTML = '<span style="color:var(--ok);">' + file.name + '</span> — ' + nb + ' ligne(s)';
+      dropLabel.innerHTML = '<span style="color:var(--ok);">' + escLog(file.name) + '</span> — ' + nb + ' ligne(s)';
       majBtnAnalyser();
     };
     reader.readAsArrayBuffer(file);
@@ -4333,13 +4335,13 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
       return `<tr class="${rowClass}">
         <td><input type="checkbox" class="plf-check plf-row-check" data-idx="${i}" ${r.coche ? 'checked' : ''} ${disabled}></td>
         <td style="color:${matchColor};font-weight:600;font-size:12px;">${matchLabel}</td>
-        <td>${r.fournCode}</td>
-        <td class="plf-desc">${r.fournDesc}</td>
+        <td>${escLog(r.fournCode)}</td>
+        <td class="plf-desc">${escLog(r.fournDesc)}</td>
         <td>${r.fournPrix.toFixed(4)}</td>
         <td style="color:${r.multiplicateur ? 'var(--accent)' : 'var(--muted-2)'};font-size:12px;">${multTxt}</td>
         <td style="font-weight:${r.multiplicateur ? '600' : '400'};">${prixNetTxt}</td>
-        <td>${r.sapArticle}</td>
-        <td class="plf-desc">${r.sapDesc}</td>
+        <td>${escLog(r.sapArticle)}</td>
+        <td class="plf-desc">${escLog(r.sapDesc)}</td>
         <td>${r.sapPrix ? r.sapPrix.toFixed(4) : '—'}</td>
         <td class="${ecartClass}">${r.type !== 'none' ? r.ecart.toFixed(4) : '—'}</td>
         <td class="${ecartClass}">${r.type !== 'none' ? r.ecartPct.toFixed(2) + '%' : '—'}</td>

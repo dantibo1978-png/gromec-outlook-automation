@@ -994,10 +994,10 @@ Si aucun article trouve: ecrire AUCUN_ARTICLE
             $champs = $l -split '\|'
             if ($champs.Count -ge 5) {
                 $items += [PSCustomObject]@{
-                    LineNbr = [int]$champs[1]
+                    LineNbr = [int](ConvertTo-Nombre $champs[1])
                     Code    = $champs[2].Trim()
-                    Qty     = [int]$champs[3]
-                    NetUnit = [double]($champs[4] -replace ",", ".")
+                    Qty     = ConvertTo-Nombre $champs[3]
+                    NetUnit = ConvertTo-Nombre $champs[4]
                     RawLine = if ($champs.Count -ge 6) { $champs[5] } else { "" }
                 }
             }
@@ -1147,10 +1147,10 @@ $prompt
                     $rawVal = $champs[5]
                 }
                 $items += [PSCustomObject]@{
-                    LineNbr    = [int]$champs[1]
+                    LineNbr    = [int](ConvertTo-Nombre $champs[1])
                     Code       = $champs[2].Trim()
-                    Qty        = [int]([double]($champs[3] -replace ",", "."))
-                    NetUnit    = [double]($champs[4] -replace ",", ".")
+                    Qty        = ConvertTo-Nombre $champs[3]
+                    NetUnit    = ConvertTo-Nombre $champs[4]
                     CaisseSize = $caisseVal
                     RawLine    = $rawVal
                 }
@@ -1224,8 +1224,9 @@ function Get-ItemsCommandeSAP {
                 $cached = Get-Content $fichierCache -Raw | ConvertFrom-Json
                 $items = @($cached.Items | ForEach-Object {
                     [PSCustomObject]@{
-                        LineNbr = [int]$_.LineNbr; Article = $_.Article; CodeManuf = $_.CodeManuf
-                        Desc = $_.Desc; Qty = [int]$_.Qty; Price = [double]$_.Price; RawLine = $_.RawLine
+                        LineNbr = [int]$_.LineNbr; Article = $_.Article; CodeManuf = [string]$_.CodeManuf
+                        Desc = [string]$_.Desc; Qty = [double]$_.Qty; Price = [double]$_.Price; RawLine = [string]$_.RawLine
+                        Currency = [string]$_.Currency
                     }
                 })
                 Write-Audit "Extraction PO SAP (BC=$NumeroBC)" "SERVI DEPUIS LE CACHE local ($fichierCache) -- $($items.Count) article(s)."
@@ -1234,24 +1235,30 @@ function Get-ItemsCommandeSAP {
         }
     }
 
+    $bcNum = $NumeroBC -replace "[^\d]", ""
+    if ($bcNum -eq "") {
+        Write-Log "WARN  Get-ItemsCommandeSAP : numero BC '$NumeroBC' sans chiffres -- ignore."
+        return $null
+    }
+
     $company = $null
+    $rs = $null
     try {
         $company = Connect-SAPVerif
         $rs = $company.GetBusinessObject(300)  # BoRecordset
 
-        # Recuperer les lignes du PO
-        $bcNum = $NumeroBC -replace "[^\d]", ""
-        $sql = "SELECT T1.""LineNum"", T1.""ItemCode"", T1.""Dscription"", T1.""Quantity"", T1.""Price"", T1.""Currency"", T1.""LineTotal"", T1.""LineStatus"", T0.""DocDate"", T0.""NumAtCard"", T0.""Comments"", T0.""CardCode"", T0.""CardName"", T0.""DocStatus"" FROM ""OPOR"" T0 INNER JOIN ""POR1"" T1 ON T0.""DocEntry"" = T1.""DocEntry"" WHERE T0.""DocNum"" = $bcNum ORDER BY T1.""LineNum"""
+        # Recuperer les lignes du PO + SupCatNum/SWW en une seule requete
+        $sql = "SELECT T1.""LineNum"", T1.""ItemCode"", T1.""Dscription"", T1.""Quantity"", T1.""Price"", T1.""Currency"", T1.""LineTotal"", T1.""LineStatus"", T0.""DocDate"", T0.""NumAtCard"", T0.""Comments"", T0.""CardCode"", T0.""CardName"", T0.""DocStatus"", T2.""SupCatNum"", T2.""SWW"" FROM ""OPOR"" T0 INNER JOIN ""POR1"" T1 ON T0.""DocEntry"" = T1.""DocEntry"" LEFT JOIN ""OITM"" T2 ON T2.""ItemCode"" = T1.""ItemCode"" WHERE T0.""DocNum"" = $bcNum ORDER BY T1.""LineNum"""
         $rs.DoQuery($sql)
 
         if ($rs.RecordCount -eq 0) {
-            Disconnect-SAPVerif $company
             return @{ Items = @(); Entete = @{}; Erreur = "PO $NumeroBC introuvable dans SAP" }
         }
 
         $items = @()
         $entete = @{}
         $lineNbr = 1
+        $nbFermees = 0
         while (-not $rs.EoF) {
             if ($entete.Count -eq 0) {
                 $docDateStr = ""
@@ -1271,48 +1278,40 @@ function Get-ItemsCommandeSAP {
                     docStatus          = [string]$rs.Fields.Item("DocStatus").Value
                 }
             }
-            if ([string]$rs.Fields.Item("LineStatus").Value -eq "C") {
-                $lineNbr++
-                $rs.MoveNext()
-                continue
-            }
-            $items += [PSCustomObject]@{
-                LineNbr   = $lineNbr
-                Article   = [string]$rs.Fields.Item("ItemCode").Value
-                CodeManuf = ""
-                Desc      = [string]$rs.Fields.Item("Dscription").Value
-                Qty       = [int]$rs.Fields.Item("Quantity").Value
-                Price     = [double]$rs.Fields.Item("Price").Value
-                Currency  = [string]$rs.Fields.Item("Currency").Value
-                LineTotal = [double]$rs.Fields.Item("LineTotal").Value
-                LineStatus = [string]$rs.Fields.Item("LineStatus").Value
-                RawLine   = "SAP|$lineNbr|$([string]$rs.Fields.Item("ItemCode").Value)|$([string]$rs.Fields.Item("Dscription").Value)|$([int]$rs.Fields.Item("Quantity").Value)|$([double]$rs.Fields.Item("Price").Value)"
+            $lineStatus = [string]$rs.Fields.Item("LineStatus").Value
+            if ($lineStatus -ne "C") {
+                $itemCode = [string]$rs.Fields.Item("ItemCode").Value
+                $dscr     = [string]$rs.Fields.Item("Dscription").Value
+                $qty      = [double]$rs.Fields.Item("Quantity").Value
+                $price    = [double]$rs.Fields.Item("Price").Value
+                $codeManuf = [string]$rs.Fields.Item("SupCatNum").Value
+                if ([string]::IsNullOrWhiteSpace($codeManuf)) { $codeManuf = [string]$rs.Fields.Item("SWW").Value }
+                if ($null -eq $codeManuf) { $codeManuf = "" }
+                $items += [PSCustomObject]@{
+                    LineNbr    = $lineNbr
+                    Article    = $itemCode
+                    CodeManuf  = $codeManuf.Trim()
+                    Desc       = $dscr
+                    Qty        = $qty
+                    Price      = $price
+                    Currency   = [string]$rs.Fields.Item("Currency").Value
+                    LineTotal  = [double]$rs.Fields.Item("LineTotal").Value
+                    LineStatus = $lineStatus
+                    RawLine    = "SAP|$lineNbr|$itemCode|$dscr|$qty|$price"
+                }
+            } else {
+                $nbFermees++
             }
             $lineNbr++
             $rs.MoveNext()
         }
-        $null = [System.Runtime.InteropServices.Marshal]::ReleaseComObject($rs)
 
-        # Recuperer le CodeManuf (SupCatNum) depuis OITM pour chaque article
-        foreach ($item in $items) {
-            try {
-                $rsM = $company.GetBusinessObject(300)
-                $sqlM = "SELECT ""SupCatNum"", ""SWW"" FROM ""OITM"" WHERE ""ItemCode"" = '$($item.Article -replace "'", "''")'"
-                $rsM.DoQuery($sqlM)
-                if (-not $rsM.EoF) {
-                    $val = [string]$rsM.Fields.Item("SupCatNum").Value
-                    if ($val -eq "" -or $null -eq $val) { $val = [string]$rsM.Fields.Item("SWW").Value }
-                    $item.CodeManuf = $val
-                }
-                $null = [System.Runtime.InteropServices.Marshal]::ReleaseComObject($rsM)
-            } catch {}
+        if ($nbFermees -gt 0) {
+            Write-Log "INFO  BC $NumeroBC -- $nbFermees ligne(s) fermee(s) dans SAP ignoree(s)."
         }
-
         if ($entete.docStatus -eq "C") {
             Write-Log "AVERT BC $NumeroBC est FERMEE dans SAP (DocStatus=C) -- verification quand meme."
         }
-
-        Disconnect-SAPVerif $company
 
         # Mettre en cache
         if ($items.Count -gt 0) {
@@ -1325,8 +1324,10 @@ function Get-ItemsCommandeSAP {
         return @{ Items = $items; Entete = $entete; Erreur = $null; Source = "SAP" }
     } catch {
         Write-Log "WARN  Get-ItemsCommandeSAP echoue pour BC=$NumeroBC : $($_.Exception.Message)"
-        if ($null -ne $company) { Disconnect-SAPVerif $company }
         return $null
+    } finally {
+        if ($null -ne $rs) { try { $null = [System.Runtime.InteropServices.Marshal]::ReleaseComObject($rs) } catch {} }
+        Disconnect-SAPVerif $company
     }
 }
 # ──────────────────────────────────────────────────────────────────────────────
@@ -1345,7 +1346,7 @@ function Get-ItemsCommandeGromec {
                     $items = @($cached.Items | ForEach-Object {
                         [PSCustomObject]@{
                             LineNbr = [int]$_.LineNbr; Article = $_.Article; CodeManuf = $_.CodeManuf
-                            Desc = $_.Desc; Qty = [int]$_.Qty; Price = [double]$_.Price; RawLine = $_.RawLine
+                            Desc = $_.Desc; Qty = [double]$_.Qty; Price = [double]$_.Price; RawLine = $_.RawLine
                         }
                     })
                     Write-Audit "Extraction PO Gromec envoye (BC=$NumeroBC)" "SERVI DEPUIS LE CACHE local ($fichierCache) -- pas d'appel Claude, $($items.Count) article(s)."
@@ -1416,12 +1417,12 @@ Pour LIGNE:
             $champs = $l -split '\|'
             if ($champs.Count -ge 7) {
                 $items += [PSCustomObject]@{
-                    LineNbr   = [int]$champs[1]
+                    LineNbr   = [int](ConvertTo-Nombre $champs[1])
                     Article   = $champs[2].Trim()
                     CodeManuf = $champs[3].Trim()
                     Desc      = $champs[4].Trim()
-                    Qty       = [int]$champs[5]
-                    Price     = [double]($champs[6] -replace ",", ".")
+                    Qty       = ConvertTo-Nombre $champs[5]
+                    Price     = ConvertTo-Nombre $champs[6]
                     RawLine   = $l
                 }
             }
@@ -1442,6 +1443,15 @@ Pour LIGNE:
 # FONCTIONS - Matching (deterministe + IA en secours)
 # =====================================================================
 
+function ConvertTo-Nombre {
+    param($Valeur)
+    if ($null -eq $Valeur) { return 0.0 }
+    $t = ([string]$Valeur).Trim() -replace '[\$€£\s]', '' -replace ',', '.'
+    $n = 0.0
+    if ([double]::TryParse($t, [System.Globalization.NumberStyles]::Float, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$n)) { return $n }
+    return 0.0
+}
+
 function Format-CodeNormalise {
     param([string]$Code)
     if ([string]::IsNullOrEmpty($Code)) { return "" }
@@ -1451,24 +1461,32 @@ function Format-CodeNormalise {
     return $r
 }
 
+function Get-StatutLigne {
+    param([double]$PrixSap, [double]$PrixPdf, [double]$QtySap, [double]$QtyPdf)
+    $tolPrix = [Math]::Max([double]$Script:ParamTolerancePrix, 0.005 * [Math]::Abs($PrixSap))
+    if ([Math]::Abs($PrixPdf - $PrixSap) -gt $tolPrix -or [Math]::Abs($QtyPdf - $QtySap) -gt 0.0001) { return "ECART" }
+    return "OK"
+}
+
 function Find-MatchesDeterministe {
     param($SapItems, $PdfItems)
 
     $resultats = @()
     $pdfUtilises = @{}
     $sapNonTrouves = @()
-    $tolerance = $Script:ParamTolerancePrix
-
     foreach ($sap in $SapItems) {
         $matchIdx = -1
 
         # 1. Code exact (CodeManuf ou dans Desc)
         for ($j = 0; $j -lt $PdfItems.Count; $j++) {
             if ($pdfUtilises.ContainsKey($j)) { continue }
-            if ($PdfItems[$j].Code -ne "") {
-                $pdfUp = $PdfItems[$j].Code.ToUpper()
-                if (($sap.CodeManuf -ne "" -and $sap.CodeManuf.ToUpper() -eq $pdfUp) -or
-                    ($sap.Desc -ne "" -and $sap.Desc.ToUpper().Contains($pdfUp))) { $matchIdx = $j; break }
+            $pdfCodeBrut = [string]$PdfItems[$j].Code
+            if (-not [string]::IsNullOrWhiteSpace($pdfCodeBrut)) {
+                $pdfUp = $pdfCodeBrut.Trim().ToUpper()
+                $sapManuf = [string]$sap.CodeManuf
+                $sapDesc  = [string]$sap.Desc
+                if (($sapManuf -ne "" -and $sapManuf.Trim().ToUpper() -eq $pdfUp) -or
+                    ($pdfUp.Length -ge 4 -and $sapDesc -ne "" -and $sapDesc.ToUpper().Contains($pdfUp))) { $matchIdx = $j; break }
             }
         }
 
@@ -1491,7 +1509,7 @@ function Find-MatchesDeterministe {
                 $nCode = Format-CodeNormalise $PdfItems[$j].Code
                 if ($nCode.Length -ge 6) {
                     $nManuf = Format-CodeNormalise $sap.CodeManuf
-                    if ($sap.RawLine.ToUpper().Contains($nCode) -or $sap.Desc.ToUpper().Contains($nCode) -or ($nManuf.Length -ge 6 -and $nManuf.Contains($nCode))) {
+                    if (([string]$sap.RawLine).ToUpper().Contains($nCode) -or ([string]$sap.Desc).ToUpper().Contains($nCode) -or ($nManuf.Length -ge 6 -and $nManuf.Contains($nCode))) {
                         if ($sap.Price -le 0 -or $PdfItems[$j].NetUnit -le 0 -or
                             [Math]::Abs($PdfItems[$j].NetUnit - $sap.Price) / $sap.Price -le 0.30) {
                             $matchIdx = $j; break
@@ -1533,8 +1551,7 @@ function Find-MatchesDeterministe {
             $pdf = $PdfItems[$matchIdx]
             $dU = $pdf.NetUnit - $sap.Price
             $dQ = $pdf.Qty - $sap.Qty
-            $tolPrix = [Math]::Max($tolerance, 0.005 * $sap.Price)
-            $statut = if ([Math]::Abs($dU) -gt $tolPrix -or $dQ -ne 0) { "ECART" } else { "OK" }
+            $statut = Get-StatutLigne $sap.Price $pdf.NetUnit $sap.Qty $pdf.Qty
             $resultats += [PSCustomObject]@{
                 SapLineNbr = $sap.LineNbr; SapArticle = $sap.Article; SapCodeManuf = $sap.CodeManuf
                 SapDesc = $sap.Desc; SapQty = $sap.Qty; SapPrice = $sap.Price
@@ -1560,8 +1577,20 @@ function Find-MatchesIA {
 
     if ($SapNonTrouves.Count -eq 0 -or $PdfNonUtilises.Count -eq 0) { return @() }
 
-    $sl = ($SapNonTrouves | ForEach-Object { $i = $SapNonTrouves.IndexOf($_); "SAP[$i] Art:$($_.Article) Code:$($_.CodeManuf) Desc:$($_.Desc.Substring(0,[Math]::Min(50,$_.Desc.Length))) Prix:$($_.Price)" }) -join "`n"
-    $pl = ($PdfNonUtilises | ForEach-Object { $i = $PdfNonUtilises.IndexOf($_); "PDF[$i] Code:$($_.Code) Qte:$($_.Qty) Unit:$($_.NetUnit) Desc:$($_.RawLine.Substring(0,[Math]::Min(40,$_.RawLine.Length)))" }) -join "`n"
+    $SapNonTrouves  = @($SapNonTrouves)
+    $PdfNonUtilises = @($PdfNonUtilises)
+    $lignesSap = @()
+    for ($i = 0; $i -lt $SapNonTrouves.Count; $i++) {
+        $x = $SapNonTrouves[$i]; $d = [string]$x.Desc
+        $lignesSap += "SAP[$i] Art:$($x.Article) Code:$($x.CodeManuf) Desc:$($d.Substring(0,[Math]::Min(50,$d.Length))) Qte:$($x.Qty) Prix:$($x.Price)"
+    }
+    $lignesPdf = @()
+    for ($i = 0; $i -lt $PdfNonUtilises.Count; $i++) {
+        $x = $PdfNonUtilises[$i]; $d = [string]$x.RawLine
+        $lignesPdf += "PDF[$i] Code:$($x.Code) Qte:$($x.Qty) Unit:$($x.NetUnit) Desc:$($d.Substring(0,[Math]::Min(40,$d.Length)))"
+    }
+    $sl = $lignesSap -join "`n"
+    $pl = $lignesPdf -join "`n"
 
     $prompt = @"
 Expert commandes industrielles. Trouve correspondances SAP<->PDF pour les articles NON APPARIES.
@@ -1583,22 +1612,31 @@ MATCH|sap_index|pdf_index|confiance|raison courte
 Exemple: MATCH|0|2|0.95|meme code normalise
 "@
 
-    $reponse = Invoke-ClaudeMessage "" $prompt
-    $matches = @()
+    $reponse = ""
+    try { $reponse = [string](Invoke-ClaudeMessage "" $prompt) } catch {
+        Write-Log "WARN  Matching IA indisponible : $($_.Exception.Message)"
+        return @()
+    }
+    $iaRes = @()
+    $sapPris = @{}; $pdfPris = @{}
     foreach ($ligne in ($reponse -split "`r`n|`n")) {
         $l = $ligne.Trim()
         if ($l.StartsWith("MATCH|")) {
             $champs = $l -split '\|'
             if ($champs.Count -ge 5) {
-                $si = [int]$champs[1]; $pi = [int]$champs[2]
-                $conf = [double]($champs[3] -replace ",", ".")
+                $si = -1; $pi = -1; $conf = 0.0
+                try {
+                    $si = [int]$champs[1].Trim(); $pi = [int]$champs[2].Trim()
+                    $conf = [double]::Parse(($champs[3].Trim() -replace ",", "."), [System.Globalization.CultureInfo]::InvariantCulture)
+                } catch { continue }
+                if ($sapPris.ContainsKey($si) -or $pdfPris.ContainsKey($pi)) { continue }
                 if ($conf -ge 0.6 -and $si -ge 0 -and $si -lt $SapNonTrouves.Count -and $pi -ge 0 -and $pi -lt $PdfNonUtilises.Count) {
+                    $sapPris[$si] = $true; $pdfPris[$pi] = $true
                     $sap = $SapNonTrouves[$si]; $pdf = $PdfNonUtilises[$pi]
                     $dU = $pdf.NetUnit - $sap.Price
                     $dQ = $pdf.Qty - $sap.Qty
-                    $tolPrix = [Math]::Max($Script:ParamTolerancePrix, 0.005 * $sap.Price)
-                    $statut = if ([Math]::Abs($dU) -gt $tolPrix -or $dQ -ne 0) { "ECART" } else { "OK" }
-                    $matches += [PSCustomObject]@{
+                    $statut = Get-StatutLigne $sap.Price $pdf.NetUnit $sap.Qty $pdf.Qty
+                    $iaRes += [PSCustomObject]@{
                         SapLineNbr = $sap.LineNbr; SapArticle = $sap.Article; SapCodeManuf = $sap.CodeManuf
                         SapDesc = $sap.Desc; SapQty = $sap.Qty; SapPrice = $sap.Price
                         PdfCode = $pdf.Code; PdfQty = $pdf.Qty; PdfUnit = $pdf.NetUnit
@@ -1609,7 +1647,7 @@ Exemple: MATCH|0|2|0.95|meme code normalise
             }
         }
     }
-    return $matches
+    return $iaRes
 }
 
 function Find-TousLesMatches {
@@ -1620,9 +1658,10 @@ function Find-TousLesMatches {
     $resultats += $iaMatches
 
     # Ajouter les SAP toujours non trouves apres IA (en NON_TROUVE)
-    $sapMatches = $resultats.SapArticle
+    $clesMatchees = @{}
+    foreach ($r in $resultats) { $clesMatchees["$($r.SapLineNbr)|$($r.SapArticle)"] = $true }
     foreach ($sap in $det.SapNonTrouves) {
-        if ($sapMatches -notcontains $sap.Article) {
+        if (-not $clesMatchees.ContainsKey("$($sap.LineNbr)|$($sap.Article)")) {
             $resultats += [PSCustomObject]@{
                 SapLineNbr = $sap.LineNbr; SapArticle = $sap.Article; SapCodeManuf = $sap.CodeManuf
                 SapDesc = $sap.Desc; SapQty = $sap.Qty; SapPrice = $sap.Price
@@ -2551,7 +2590,7 @@ function Invoke-TraiterComparaison {
                 $itemsFourn += [PSCustomObject]@{
                     LineNbr = $sapItem.LineNbr
                     Code    = $art.pdfCode
-                    Qty     = [int]$art.pdfQty
+                    Qty     = [double]$art.pdfQty
                     NetUnit = [double]$art.pdfPrix
                     RawLine = "(confirme dans un courriel precedent pour ce BC -- reporte automatiquement)"
                 }
@@ -2564,6 +2603,10 @@ function Invoke-TraiterComparaison {
     }
 
     # --- Matching (commun aux deux modes) ---
+    $devisesSap = @($itemsSAP | ForEach-Object { [string]$_.Currency } | Where-Object { $_ -match '^[A-Z]{3}$' } | Select-Object -Unique)
+    if ($devisesSap.Count -gt 0 -and -not [string]::IsNullOrEmpty($devise) -and $devisesSap -notcontains $devise) {
+        Write-Log "AVERT BC $numeroBC -- devise fournisseur ($devise) differente de la devise du PO SAP ($($devisesSap -join ',')) : les ecarts de prix peuvent etre dus a la conversion."
+    }
     $resultats = Find-TousLesMatches $itemsSAP $itemsFourn
 
     # Tri par numero de ligne SAP -- respecte l'ordre original du PO envoye.

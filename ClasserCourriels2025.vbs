@@ -6,9 +6,8 @@
 ' 2. Alt+F11 pour ouvrir l'editeur VBA
 ' 3. Coller ce code dans ThisOutlookSession (ou un nouveau Module)
 ' 4. F5 pour executer ClasserCourriels2025
-' OU
-' 1. Copier le fichier sur le bureau
-' 2. Double-cliquer pour executer (via WScript)
+' NOTE: code VBA Outlook seulement (utilise l'objet Application et des Dim ... As);
+'       il ne fonctionne PAS en double-cliquant le .vbs (WScript).
 
 Sub ClasserCourriels2025()
     Dim olApp As Object
