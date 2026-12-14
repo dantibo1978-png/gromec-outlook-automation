@@ -1297,10 +1297,12 @@ function Get-ItemsCommandeSAP {
         foreach ($item in $items) {
             try {
                 $rsM = $company.GetBusinessObject(300)
-                $sqlM = "SELECT ""SupCatNum"" FROM ""OITM"" WHERE ""ItemCode"" = '$($item.Article -replace "'", "''")'"
+                $sqlM = "SELECT ""SupCatNum"", ""SWW"" FROM ""OITM"" WHERE ""ItemCode"" = '$($item.Article -replace "'", "''")'"
                 $rsM.DoQuery($sqlM)
                 if (-not $rsM.EoF) {
-                    $item.CodeManuf = [string]$rsM.Fields.Item("SupCatNum").Value
+                    $val = [string]$rsM.Fields.Item("SupCatNum").Value
+                    if ($val -eq "" -or $null -eq $val) { $val = [string]$rsM.Fields.Item("SWW").Value }
+                    $item.CodeManuf = $val
                 }
                 $null = [System.Runtime.InteropServices.Marshal]::ReleaseComObject($rsM)
             } catch {}
@@ -1460,22 +1462,25 @@ function Find-MatchesDeterministe {
     foreach ($sap in $SapItems) {
         $matchIdx = -1
 
-        # 1. Code exact
+        # 1. Code exact (CodeManuf ou dans Desc)
         for ($j = 0; $j -lt $PdfItems.Count; $j++) {
             if ($pdfUtilises.ContainsKey($j)) { continue }
-            if ($sap.CodeManuf -ne "" -and $PdfItems[$j].Code -ne "") {
-                if ($sap.CodeManuf.ToUpper() -eq $PdfItems[$j].Code.ToUpper()) { $matchIdx = $j; break }
+            if ($PdfItems[$j].Code -ne "") {
+                $pdfUp = $PdfItems[$j].Code.ToUpper()
+                if (($sap.CodeManuf -ne "" -and $sap.CodeManuf.ToUpper() -eq $pdfUp) -or
+                    ($sap.Desc -ne "" -and $sap.Desc.ToUpper().Contains($pdfUp))) { $matchIdx = $j; break }
             }
         }
 
-        # 2. Code normalise
+        # 2. Code normalise (CodeManuf et Desc)
         if ($matchIdx -eq -1) {
             $nSap = Format-CodeNormalise $sap.CodeManuf
-            if ($nSap.Length -ge 4) {
-                for ($j = 0; $j -lt $PdfItems.Count; $j++) {
-                    if ($pdfUtilises.ContainsKey($j)) { continue }
-                    if ((Format-CodeNormalise $PdfItems[$j].Code) -eq $nSap) { $matchIdx = $j; break }
-                }
+            $nDesc = Format-CodeNormalise $sap.Desc
+            for ($j = 0; $j -lt $PdfItems.Count; $j++) {
+                if ($pdfUtilises.ContainsKey($j)) { continue }
+                $nPdf = Format-CodeNormalise $PdfItems[$j].Code
+                if ($nPdf.Length -ge 4 -and (($nSap.Length -ge 4 -and $nPdf -eq $nSap) -or
+                    ($nDesc.Length -ge 4 -and $nDesc.Contains($nPdf)))) { $matchIdx = $j; break }
             }
         }
 
@@ -1485,7 +1490,8 @@ function Find-MatchesDeterministe {
                 if ($pdfUtilises.ContainsKey($j)) { continue }
                 $nCode = Format-CodeNormalise $PdfItems[$j].Code
                 if ($nCode.Length -ge 6) {
-                    if ($sap.RawLine.ToUpper().Contains($nCode) -or $sap.Desc.ToUpper().Contains($nCode)) {
+                    $nManuf = Format-CodeNormalise $sap.CodeManuf
+                    if ($sap.RawLine.ToUpper().Contains($nCode) -or $sap.Desc.ToUpper().Contains($nCode) -or ($nManuf.Length -ge 6 -and $nManuf.Contains($nCode))) {
                         if ($sap.Price -le 0 -or $PdfItems[$j].NetUnit -le 0 -or
                             [Math]::Abs($PdfItems[$j].NetUnit - $sap.Price) / $sap.Price -le 0.30) {
                             $matchIdx = $j; break
