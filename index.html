@@ -1467,8 +1467,8 @@ const FIREBASE_URL = "/api/firebase/";
 function fbFetch(path, opts) { return fetch(FIREBASE_URL + path, opts); }
 
 // Mis a jour manuellement a chaque push de code sur GitHub (pas les donnees)
-const DERNIERE_MAJ_CODE = "2026-12-14 15:45";
-const DERNIERE_MAJ_PR = "PR #296";
+const DERNIERE_MAJ_CODE = "2026-12-14 16:10";
+const DERNIERE_MAJ_PR = "PR #297";
 document.addEventListener('drop', e => e.preventDefault());
 document.addEventListener('DOMContentLoaded', () => {
   const majEl = document.getElementById('derniereMaj');
@@ -3706,7 +3706,7 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
         const nb = texte.split(/\r?\n/).filter(l => l.trim() !== '').length;
         escDropLabel.innerHTML = '<span style="color:var(--ok);">' + escLog(file.name) + '</span> — ' + nb + ' ligne(s) extraites (' + pdf.numPages + ' page' + (pdf.numPages > 1 ? 's' : '') + ')';
       } catch(err) {
-        escDropLabel.innerHTML = '<span style="color:var(--ecart);">Erreur: ' + err.message + '</span>';
+        escDropLabel.innerHTML = '<span style="color:var(--ecart);">Erreur: ' + escLog(err.message) + '</span>';
       }
     } else if (['xlsx','xls'].includes(ext)) {
       escDropLabel.innerHTML = '<span style="color:var(--warn);">' + escLog(file.name) + '</span><br><span style="font-size:11px;color:var(--muted);">Lecture Excel en cours…</span>';
@@ -3728,7 +3728,7 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
           const nb = text.split(/\r?\n/).filter(l => l.trim() !== '').length;
           escDropLabel.innerHTML = '<span style="color:var(--ok);">' + escLog(file.name) + '</span> — ' + nb + ' ligne(s)';
         } catch(err) {
-          escDropLabel.innerHTML = '<span style="color:var(--ecart);">Erreur Excel : ' + err.message + '</span>';
+          escDropLabel.innerHTML = '<span style="color:var(--ecart);">Erreur Excel : ' + escLog(err.message) + '</span>';
         }
       };
       reader.readAsArrayBuffer(file);
@@ -3864,7 +3864,7 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
   async function chercherPrixEnLigne(fournisseur) {
     enLigneStatus.style.display = 'block';
     enLigneStatus.style.color = 'var(--muted)';
-    enLigneStatus.innerHTML = 'Fournisseur détecté : <b>' + fournisseur + '</b> — Recherche des listes de prix en ligne…';
+    enLigneStatus.innerHTML = 'Fournisseur détecté : <b>' + escLog(fournisseur) + '</b> — Recherche des listes de prix en ligne…';
 
     try {
       const resp = await fetch('/api/fetch-pricelist', {
@@ -3876,7 +3876,7 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
 
       if (data.error) {
         enLigneStatus.style.color = 'var(--warn)';
-        enLigneStatus.innerHTML = '<b>' + fournisseur + '</b> — ' + data.error + '. Collez la liste manuellement.';
+        enLigneStatus.innerHTML = '<b>' + escLog(fournisseur) + '</b> — ' + escLog(data.error) + '. Collez la liste manuellement.';
         return;
       }
 
@@ -3884,7 +3884,7 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
         fournZone.value = data.contenu;
         fichierFournContenu = data.contenu;
         enLigneStatus.style.color = 'var(--ok)';
-        enLigneStatus.innerHTML = '✓ Liste <b>' + data.fichier + '</b> récupérée automatiquement (' + data.contenu.split(/\r?\n/).filter(l => l.trim()).length + ' lignes)';
+        enLigneStatus.innerHTML = '✓ Liste <b>' + escLog(data.fichier) + '</b> récupérée automatiquement (' + data.contenu.split(/\r?\n/).filter(l => l.trim()).length + ' lignes)';
         majBtnAnalyser();
         return;
       }
@@ -3894,7 +3894,7 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
         const listeHtml = data.fichiers.slice(0, 20).map(f =>
           '<span class="plf-fichier-en-ligne" data-url="' + escLog(f.url).replace(/"/g,'&quot;') + '" data-nom="' + escLog(f.nom).replace(/"/g,'&quot;') + '" style="cursor:pointer;text-decoration:underline;display:block;margin:2px 0;font-size:12px;color:var(--accent);">' + escLog(f.nom) + '</span>'
         ).join('');
-        enLigneStatus.innerHTML = '<b>' + fournisseur + '</b> — ' + data.fichiers.length + ' fichier(s) trouvé(s). Cliquez sur celui à charger :<br>' + listeHtml;
+        enLigneStatus.innerHTML = '<b>' + escLog(fournisseur) + '</b> — ' + data.fichiers.length + ' fichier(s) trouvé(s). Cliquez sur celui à charger :<br>' + listeHtml;
         enLigneStatus.querySelectorAll('.plf-fichier-en-ligne').forEach(el => {
           el.addEventListener('click', () => telechargerFichierEnLigne(el.dataset.url, el.dataset.nom));
         });
@@ -3902,16 +3902,16 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
       }
 
       enLigneStatus.style.color = 'var(--warn)';
-      enLigneStatus.innerHTML = '<b>' + fournisseur + '</b> — Aucun fichier trouvé en ligne.';
+      enLigneStatus.innerHTML = '<b>' + escLog(fournisseur) + '</b> — Aucun fichier trouvé en ligne.';
     } catch (e) {
       enLigneStatus.style.color = 'var(--ecart)';
-      enLigneStatus.innerHTML = 'Erreur de connexion : ' + e.message;
+      enLigneStatus.innerHTML = 'Erreur de connexion : ' + escLog(e.message);
     }
   }
 
   async function telechargerFichierEnLigne(url, nom) {
     enLigneStatus.style.color = 'var(--muted)';
-    enLigneStatus.innerHTML = 'Téléchargement de <b>' + nom + '</b>…';
+    enLigneStatus.innerHTML = 'Téléchargement de <b>' + escLog(nom) + '</b>…';
     try {
       const resp = await fetch('/api/fetch-pricelist', {
         method: 'POST',
@@ -3923,7 +3923,7 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
         fournZone.value = data.contenu;
         fichierFournContenu = data.contenu;
         enLigneStatus.style.color = 'var(--ok)';
-        enLigneStatus.innerHTML = '✓ <b>' + nom + '</b> chargé (' + data.contenu.split(/\r?\n/).filter(l => l.trim()).length + ' lignes)';
+        enLigneStatus.innerHTML = '✓ <b>' + escLog(nom) + '</b> chargé (' + data.contenu.split(/\r?\n/).filter(l => l.trim()).length + ' lignes)';
         majBtnAnalyser();
       } else {
         enLigneStatus.style.color = 'var(--warn)';
@@ -3931,7 +3931,7 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
       }
     } catch (e) {
       enLigneStatus.style.color = 'var(--ecart)';
-      enLigneStatus.innerHTML = 'Erreur : ' + e.message;
+      enLigneStatus.innerHTML = 'Erreur : ' + escLog(e.message);
     }
   }
 
@@ -4001,7 +4001,7 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
       dropLabel.innerHTML = '<span style="color:var(--ok);">' + escLog(file.name) + '</span> — ' + nb + ' ligne(s) extraites du PDF (' + pdf.numPages + ' page' + (pdf.numPages > 1 ? 's' : '') + ')';
       majBtnAnalyser();
     } catch(err) {
-      dropLabel.innerHTML = '<span style="color:var(--ecart);">Erreur lecture PDF: ' + err.message + '</span><br><span style="font-size:11px;color:var(--muted);">Collez le contenu manuellement dans la zone texte ci-dessous</span>';
+      dropLabel.innerHTML = '<span style="color:var(--ecart);">Erreur lecture PDF: ' + escLog(err.message) + '</span><br><span style="font-size:11px;color:var(--muted);">Collez le contenu manuellement dans la zone texte ci-dessous</span>';
     }
   }
 
@@ -4039,7 +4039,7 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
           dropLabel.innerHTML = '<span style="color:var(--ok);">' + escLog(file.name) + '</span> — ' + nb + ' ligne(s)';
           majBtnAnalyser();
         } catch (err) {
-          dropLabel.innerHTML = '<span style="color:var(--ecart);">' + escLog(file.name) + '</span><br><span style="font-size:11px;">Erreur lecture Excel : ' + err.message + '. Ouvrez dans Excel, Ctrl+A, Ctrl+C, collez ci-dessous.</span>';
+          dropLabel.innerHTML = '<span style="color:var(--ecart);">' + escLog(file.name) + '</span><br><span style="font-size:11px;">Erreur lecture Excel : ' + escLog(err.message) + '. Ouvrez dans Excel, Ctrl+A, Ctrl+C, collez ci-dessous.</span>';
         }
       };
       reader.readAsArrayBuffer(file);

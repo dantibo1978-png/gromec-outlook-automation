@@ -37,40 +37,51 @@ function getAuthCookie(request) {
   return match ? match[1] : null;
 }
 
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'strict-origin-when-cross-origin'
+};
+
+function withSecurityHeaders(response) {
+  const r = new Response(response.body, response);
+  for (const [k, v] of Object.entries(SECURITY_HEADERS)) r.headers.set(k, v);
+  return r;
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
     // Endpoint de login - toujours accessible
+    const response = await this.handleRequest(request, url, env);
+    return withSecurityHeaders(response);
+  },
+
+  async handleRequest(request, url, env) {
     if (url.pathname === '/api/auth' && request.method === 'POST') {
       return handleAuth(request, env);
     }
 
-    // Endpoint de logout
     if (url.pathname === '/api/logout' && request.method === 'POST') {
       return new Response('OK', {
         headers: { 'Set-Cookie': 'gromec_auth=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0' }
       });
     }
 
-    // Vérifier si l'auth est configurée
     if (env.DASHBOARD_PASSWORD_HASH && env.AUTH_SECRET) {
       const token = getAuthCookie(request);
       const valid = await verifyToken(token, env);
 
       if (!valid) {
-        // Laisser passer les assets statiques du login (la page elle-même)
-        // mais le JS vérifiera /api/auth-check
         if (url.pathname === '/api/auth-check') {
           return new Response(JSON.stringify({ authenticated: false }), {
             headers: { 'Content-Type': 'application/json' }
           });
         }
-        // Servir la page (le login screen est intégré dans index.html)
         if (url.pathname === '/' || url.pathname === '/index.html' || url.pathname.match(/\.(css|js|ico|png|svg|woff2?)$/)) {
           return env.ASSETS.fetch(request);
         }
-        // Bloquer les API sans auth
         return new Response(JSON.stringify({ error: 'Non authentifie' }), {
           status: 401, headers: { 'Content-Type': 'application/json' }
         });
