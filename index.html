@@ -1459,8 +1459,8 @@
 const FIREBASE_URL = "https://gromec-outlook-vba-default-rtdb.firebaseio.com/";
 
 // Mis a jour manuellement a chaque push de code sur GitHub (pas les donnees)
-const DERNIERE_MAJ_CODE = "2026-12-14 08:36";
-const DERNIERE_MAJ_PR = "PR #285";
+const DERNIERE_MAJ_CODE = "2026-12-14 09:05";
+const DERNIERE_MAJ_PR = "PR #286";
 document.addEventListener('drop', e => e.preventDefault());
 document.addEventListener('DOMContentLoaded', () => {
   const majEl = document.getElementById('derniereMaj');
@@ -2820,8 +2820,8 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
       await new Promise(r => { const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'; s.onload = r; document.head.appendChild(s); });
     }
     const data = [
+      ['COPIER LE TABLEAU COMPLET A PARTIR DE LA LIGNE 2 (cette ligne est ignoree)'],
       ['ItemCode','PriceList Index','PriceList Num','Prix','Currency','BasePriceList','Factor'],
-      ['Code article','Index liste','No liste','Prix unitaire','Devise','Liste de base','Facteur'],
       ['ART-001',0,1,12.50,'CAD','',''],
       ['ART-002',1,2,'','',1,1.15]
     ];
