@@ -1466,8 +1466,8 @@
 const FIREBASE_URL = "https://gromec-outlook-vba-default-rtdb.firebaseio.com/";
 
 // Mis a jour manuellement a chaque push de code sur GitHub (pas les donnees)
-const DERNIERE_MAJ_CODE = "2026-12-14 13:47";
-const DERNIERE_MAJ_PR = "PR #292";
+const DERNIERE_MAJ_CODE = "2026-12-14 13:48";
+const DERNIERE_MAJ_PR = "PR #293";
 document.addEventListener('drop', e => e.preventDefault());
 document.addEventListener('DOMContentLoaded', () => {
   const majEl = document.getElementById('derniereMaj');
@@ -1936,6 +1936,10 @@ function rendreFiche(d){
     </div>`;
   }
 
+  if ((d.dtw_statut === 'ok' || d.confirme === true) && d.statut !== 'OK' && d.statut !== 'OK_PARTIEL') {
+    d.statut = 'OK'; d.confirme = true;
+    fetch(FIREBASE_URL + 'gromec_vba/historique/' + d.id + '.json', { method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({statut:'OK',confirme:true}) }).catch(()=>{});
+  }
   const estOK = estEffectivementOK(d);
   const estOriginellementEcart = d.statut === 'ECART';
   const articles = articlesTriesParLigne(d.articles || []);
@@ -2017,10 +2021,6 @@ function rendreFiche(d){
     }
   } else if (dtwStatut === 'ok'){
     msgStatutHtml = `<div class="dtw-statut-msg visible ok">✓ Dernier import DTW complété avec succès — ${d.dtw_traiteLe ? fmtDate(d.dtw_traiteLe) : ''}.</div>`;
-    if (d.statut !== 'OK' && d.statut !== 'OK_PARTIEL') {
-      d.statut = 'OK'; d.confirme = true;
-      fetch(FIREBASE_URL + 'gromec_vba/historique/' + d.id + '.json', { method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({statut:'OK',confirme:true}) }).catch(()=>{});
-    }
   } else if (dtwStatut === 'erreur'){
     msgStatutHtml = `<div class="dtw-statut-msg visible erreur">✗ Erreur DTW : ${escLog(d.dtw_erreur || 'inconnue')}</div>`;
   }
