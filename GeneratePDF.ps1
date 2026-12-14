@@ -42,7 +42,10 @@ function New-PDFBonDeCommande {
     if (-not $NomAcheteur -or -not $AdresseLigne1) {
         try {
             $fbUrl = "https://gromec-outlook-vba-default-rtdb.firebaseio.com"
-            $pv = Invoke-RestMethod -Uri "$fbUrl/gromec_vba/parametres/valeurs.json" -Method Get -TimeoutSec 10
+            $fbSec = ""
+            try { $cfgPdf = Get-Content (Join-Path (Split-Path $PSCommandPath) "config.json") -Raw | ConvertFrom-Json; if ($cfgPdf.firebase_secret) { $fbSec = [string]$cfgPdf.firebase_secret } } catch {}
+            $fbAuth = if ($fbSec) { "?auth=$fbSec" } else { "" }
+            $pv = Invoke-RestMethod -Uri "$fbUrl/gromec_vba/parametres/valeurs.json$fbAuth" -Method Get -TimeoutSec 10
             if ($pv) {
                 if (-not $NomAcheteur     -and $pv.nom_acheteur)     { $NomAcheteur     = $pv.nom_acheteur }
                 if (-not $AdresseLigne1   -and $pv.adresse_ligne1)   { $AdresseLigne1   = $pv.adresse_ligne1 }

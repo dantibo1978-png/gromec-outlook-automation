@@ -19,14 +19,16 @@
 #>
 param(
     [int]$JoursRetention = 14,
-    [string]$FirebaseUrl = $env:FIREBASE_DB_URL
+    [string]$FirebaseUrl = $env:FIREBASE_DB_URL,
+    [string]$FirebaseSecret = $env:FIREBASE_SECRET
 )
 $ErrorActionPreference = "Stop"
 if ([string]::IsNullOrWhiteSpace($FirebaseUrl)) {
     throw "FIREBASE_DB_URL n'est pas défini. Configure-le comme secret GitHub Actions (sans slash final), ex: https://gromec-outlook-vba-default-rtdb.firebaseio.com"
 }
 $FirebaseUrl = $FirebaseUrl.TrimEnd('/')
-$NoeudHistorique = "$FirebaseUrl/gromec_vba/historique.json"
+function fbAuth([string]$u) { if ($FirebaseSecret) { $s = if ($u -match '\?') { '&' } else { '?' }; return "${u}${s}auth=$FirebaseSecret" } return $u }
+$NoeudHistorique = fbAuth("$FirebaseUrl/gromec_vba/historique.json")
 $DateLimite = (Get-Date).AddDays(-$JoursRetention)
 Write-Host "=== Nettoyage historique Firebase ==="
 Write-Host "Date limite de rétention : $($DateLimite.ToString('yyyy-MM-ddTHH:mm:ss')) (garder $JoursRetention jours)"
@@ -84,7 +86,7 @@ if ($ASupprimer.Count -eq 0) {
 $SupprimeesOk = 0
 $SupprimeesErreur = 0
 foreach ($Cle in $ASupprimer) {
-    $UrlSuppression = "$FirebaseUrl/gromec_vba/historique/$Cle.json"
+    $UrlSuppression = fbAuth("$FirebaseUrl/gromec_vba/historique/$Cle.json")
     try {
         Invoke-RestMethod -Uri $UrlSuppression -Method Delete | Out-Null
         $SupprimeesOk++

@@ -18,5 +18,6 @@ jobs:
         shell: pwsh
         env:
           FIREBASE_DB_URL: ${{ secrets.FIREBASE_DB_URL }}
+          FIREBASE_SECRET: ${{ secrets.FIREBASE_SECRET }}
         run: |
           ./ClearAncienHistorique.ps1 -JoursRetention 14
