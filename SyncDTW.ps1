@@ -1,8 +1,8 @@
 ﻿# =============================================================================
 # SyncDTW.ps1
 # Tourne en arriere-plan sur le poste Windows.
-# Poll Firebase toutes les 30s, detecte les flags dtw_copierPrix / dtw_copierQty
-# poses par le dashboard web, genere les fichiers source DTW et lance DTW.exe.
+# Poll Firebase toutes les 20s, detecte les flags dtw_copierPrix / dtw_copierQty
+# poses par le dashboard web et applique les modifications via SAP DI API.
 #
 # Lancement (une seule instance, en arriere-plan) :
 #   powershell -ExecutionPolicy Bypass -WindowStyle Hidden -File "U:\GromecOutlook\SyncDTW.ps1"
@@ -56,25 +56,7 @@ Update-ScriptSiNecessaire
 
 # ── Configuration ─────────────────────────────────────────────────────────────
 $FirebaseUrl        = "https://gromec-outlook-vba-default-rtdb.firebaseio.com"
-$DTW_Exe            = "C:\Program Files\sap\Data Transfer Workbench\DTW.exe"
-$DTW_Dossier        = "U:\GromecOutlook\DTW"
-$DTW_FichierLignes     = "$DTW_Dossier\modif_prix_dans_po.txt"
-$DTW_FichierPrixL2     = "$DTW_Dossier\modif_prix_fourn.txt"
-$DTW_FichierConfirmPO  = "$DTW_Dossier\template.txt"
-$DTW_ScenarioLignes    = "$DTW_Dossier\UpdatePOLines_PROD.xml"
-$DTW_ScenarioPrixL2    = "$DTW_Dossier\UpdatePriceList2_PROD.xml"
-$DTW_ScenarioConfirmPO = "$DTW_Dossier\ConfirmPO_PROD.xml"
-$DTW_FichierPrix       = "$DTW_Dossier\import_prix.txt"
-$DTW_ScenarioPrix      = "$DTW_Dossier\UpdatePriceList_PROD.xml"
-$DTW_FichierLeadTime   = "$DTW_Dossier\import_leadtime.txt"
-$DTW_ScenarioLeadTime  = "$DTW_Dossier\UpdateLeadTime_PROD.xml"
-$DTW_FichierFullbox    = "$DTW_Dossier\import_fullbox.txt"
-$DTW_ScenarioFullbox   = "$DTW_Dossier\UpdateFullbox_PROD.xml"
-$DTW_FichierSpecialHeader = "$DTW_Dossier\special_prices_header.txt"
-$DTW_FichierSpecialLines  = "$DTW_Dossier\special_prices_lines.txt"
-$DTW_ScenarioSpecial      = "$DTW_Dossier\UpdateSpecialPrices_PROD.xml"
 $IntervalleSecondes = 20
-$DTW_TimeoutSecondes = 600  # DTW.exe est tue si bloque plus de 10 min (ex: dialogue SAP cache)
 
 # ── Configuration SAP DI API ─────────────────────────────────────────────────
 $SAP_Server     = "NDB@hana:30013"
@@ -108,7 +90,7 @@ $Script:ParamAdresse2             = "Chicoutimi QC G7K 1C3"
 $Script:ParamCourrielContact      = "DTHIBAULT@GROMEC.COM"
 $Script:ParamTPS                  = 0.05
 $Script:ParamTVQ                  = 0.09975
-$Script:ParamActiverSyncShipDate  = $false  # SECURITE : desactive tant que le format de date DTW n'est pas valide manuellement
+$Script:ParamActiverSyncShipDate  = $false  # SECURITE : desactive par defaut
 $Script:ParamActiverEnvoiRelance  = $false  # SECURITE : desactive par defaut -- envoie de vrais courriels via Outlook
 try {
     $repValeurs = Invoke-RestMethod -Uri "$FirebaseUrl/gromec_vba/parametres/valeurs.json" -Method Get -TimeoutSec 10
@@ -785,91 +767,6 @@ function Set-StatutDTW {
     }
 }
 
-function Write-FichierLignesDTW {
-    <#
-    Genere le fichier source pour DTW - Document_Lines (UnitPrice et/ou Quantity).
-    Format : 2 lignes d'en-tete identiques, puis 1 ligne par article.
-    Encodage : UTF-16 LE (Unicode), separateur tabulation.
-
-    Colonnes : ParentKey (DocNum), LineNum (0-indexed), ItemCode, UnitPrice, Quantity
-    On inclut toujours les 2 colonnes meme si on n'en modifie qu'une -
-    DTW ne modifie que les champs mappes dans le scenario XML.
-    #>
-    param(
-        [string]$DocNum,
-        [array]$Articles,       # objets avec sapLigne, sapArticle, pdfPrix, pdfQty, sapPrix, sapQty
-        [bool]$CopierPrix,
-        [bool]$CopierQty
-    )
-
-    $Tab = "`t"
-    $Header = "ParentKey${Tab}LineNum${Tab}ItemCode${Tab}ItemDescription${Tab}Quantity${Tab}ShipDate${Tab}UnitPrice"
-    $Lignes = @($Header, $Header)
-
-    foreach ($a in $Articles) {
-        $lineNum = [int]$a.sapLigne - 1   # 0-indexed
-
-        $prix = if ($CopierPrix) {
-            $v = if ($a.pdfPrix -and $a.pdfPrix -gt 0) { $a.pdfPrix } else { $a.sapPrix }
-            [string][math]::Round([double]$v, 4)
-        } else { "" }
-
-        $qty = if ($CopierQty) {
-            $v = if ($a.pdfQty -and $a.pdfQty -gt 0) { $a.pdfQty } else { $a.sapQty }
-            [string][double]$v
-        } else { "" }
-
-        $Lignes += "${DocNum}${Tab}${lineNum}${Tab}${Tab}${Tab}${qty}${Tab}${Tab}${prix}"
-    }
-
-    $Contenu = ($Lignes -join "`r`n") + "`r`n"
-
-    for ($i = 1; $i -le 8; $i++) {
-        try {
-            [System.IO.File]::WriteAllText($DTW_FichierLignes, $Contenu, [System.Text.Encoding]::Unicode)
-            return
-        } catch {
-            Start-Sleep -Seconds 3
-        }
-    }
-    throw "Impossible d'ecrire $DTW_FichierLignes apres 8 tentatives"
-}
-
-function Write-FichierPrixL2DTW {
-    <#
-    Genere le fichier source pour DTW - Price List 2 (Items/ItemPrices).
-    Format : 2 lignes d'en-tete identiques, puis 1 ligne par article.
-    Colonnes : ItemCode (A), PriceList=1 (B), ListNum=2 (C), Price (D), Currency=vide (E)
-    #>
-    param([array]$Articles)
-
-    $Tab = "`t"
-    $Header = "ParentKey${Tab}LineNum${Tab}PriceList${Tab}Price"
-    $Lignes = @($Header, $Header)
-
-    foreach ($a in $Articles) {
-        $itemCode = ($a.sapArticle -replace '^0+', '')
-        if ($itemCode -eq '') { $itemCode = $a.sapArticle }
-
-        $prix = if ($a.pdfPrix -and $a.pdfPrix -gt 0) { $a.pdfPrix } else { $a.sapPrix }
-        $prixStr = [string][math]::Round([double]$prix, 4)
-
-        $Lignes += "${itemCode}${Tab}1${Tab}2${Tab}${prixStr}"
-    }
-
-    $Contenu = ($Lignes -join "`r`n") + "`r`n"
-
-    for ($i = 1; $i -le 8; $i++) {
-        try {
-            [System.IO.File]::WriteAllText($DTW_FichierPrixL2, $Contenu, [System.Text.Encoding]::Unicode)
-            return
-        } catch {
-            Start-Sleep -Seconds 3
-        }
-    }
-    throw "Impossible d'ecrire $DTW_FichierPrixL2 apres 8 tentatives"
-}
-
 function Invoke-EnvoiRelancesAutomatiques {
     <#
     Envoie via Outlook les relances fournisseur mises en file par l'onglet
@@ -952,55 +849,6 @@ function Invoke-EnvoiRelancesAutomatiques {
             if ($mail) { try { [System.Runtime.InteropServices.Marshal]::ReleaseComObject($mail) | Out-Null } catch {} }
             if ($cheminPdf -and (Test-Path $cheminPdf)) { Remove-Item $cheminPdf -Force -ErrorAction SilentlyContinue }
         }
-    }
-}
-
-function Invoke-DTW {
-    param([string]$ScenarioXml)
-
-    # Attendre que tout processus DTW residuel soit ferme (jusqu'a 15s)
-    $attenteInit = 0
-    while ((Get-Process -Name "DTW" -ErrorAction SilentlyContinue) -and $attenteInit -lt 15) {
-        Start-Sleep -Seconds 2
-        $attenteInit += 2
-    }
-
-    # Verifier qu'aucune instance manuelle de DTW n'est ouverte
-    $dejaOuvert = Get-Process -Name "DTW" -ErrorAction SilentlyContinue
-    if ($dejaOuvert) {
-        return @{ Succes = $false; Erreur = "DTW est deja ouvert manuellement - operation reportee." }
-    }
-
-    try {
-        $proc = Start-Process -FilePath $DTW_Exe `
-            -ArgumentList "-s `"$ScenarioXml`"" `
-            -PassThru -WindowStyle Hidden
-
-        # -Wait sans limite peut bloquer indefiniment si DTW affiche un dialogue
-        # modal cache (session SAP expiree, licence) -- on borne l'attente et on
-        # tue le processus au besoin pour ne jamais figer la boucle principale.
-        $exited = $proc.WaitForExit($DTW_TimeoutSecondes * 1000)
-        if (-not $exited) {
-            Write-Log "ERREUR DTW.exe bloque depuis plus de $DTW_TimeoutSecondes s (dialogue modal ?) - processus tue."
-            try { $proc.Kill() } catch {}
-            return @{ Succes = $false; Erreur = "DTW.exe bloque (timeout $DTW_TimeoutSecondes s) - processus tue." }
-        }
-
-        # Attendre que DTW soit completement ferme (jusqu'a 30s)
-        $attente = 0
-        while ((Get-Process -Name "DTW" -ErrorAction SilentlyContinue) -and $attente -lt 30) {
-            Start-Sleep -Seconds 2
-            $attente += 2
-        }
-        Start-Sleep -Seconds 3
-
-        if ($proc.ExitCode -eq 0) {
-            return @{ Succes = $true; Erreur = $null }
-        } else {
-            return @{ Succes = $false; Erreur = "DTW code de sortie $($proc.ExitCode)" }
-        }
-    } catch {
-        return @{ Succes = $false; Erreur = $_.Exception.Message }
     }
 }
 
@@ -1567,7 +1415,7 @@ try {
 # ── Verrou d'instance unique ────────────────────────────────────────────────
 # Empeche deux copies de SyncDTW.ps1 de tourner en parallele (ex: apres un
 # crash + redemarrage manuel sans fermer l'ancienne instance), ce qui pourrait
-# dupliquer un import DTW pour le meme PO. Le mutex est relache automatiquement
+# dupliquer un import DI API pour le meme PO. Le mutex est relache automatiquement
 # par Windows si le processus se termine, meme anormalement.
 $FichierPidSync = Join-Path (Split-Path $PSCommandPath) "SyncDTW.pid"
 $Script:MutexInstance = New-Object System.Threading.Mutex($false, "Global\GromecSyncDTW_InstanceUnique")
