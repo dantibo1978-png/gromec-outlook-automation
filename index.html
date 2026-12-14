@@ -1192,7 +1192,8 @@
 <div id="modalImport" style="display:none;position:fixed;inset:0;z-index:100;background:rgba(0,0,0,0.6);align-items:center;justify-content:center;">
   <div style="background:var(--panel);border:1px solid var(--rule);border-radius:12px;padding:28px;max-width:520px;width:90%;">
     <h3 style="font-family:'Space Grotesk',sans-serif;margin:0 0 6px;font-size:20px;">Import de prix SAP</h3>
-    <p style="color:var(--muted);font-size:13px;margin:0 0 14px;">Deposez un fichier .txt OU collez un tableau (tab-separated) pour importer des prix dans SAP.</p>
+    <p style="color:var(--muted);font-size:13px;margin:0 0 8px;">Deposez un fichier .txt OU collez un tableau (tab-separated) pour importer des prix dans SAP.</p>
+    <a href="#" id="dlTemplatePrix" style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--accent);margin-bottom:14px;text-decoration:none;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>Telecharger le template Excel</a>
     <div style="display:flex;gap:8px;margin-bottom:14px;">
       <button type="button" class="import-mode-tab active" data-mode="fichier" style="flex:1;padding:8px;border-radius:6px;border:1px solid var(--accent);background:var(--accent);color:#fff;cursor:pointer;font-size:13px;">Fichier</button>
       <button type="button" class="import-mode-tab" data-mode="coller" style="flex:1;padding:8px;border-radius:6px;border:1px solid var(--rule);background:var(--panel-2);color:var(--text);cursor:pointer;font-size:13px;">Coller un tableau</button>
@@ -1458,8 +1459,8 @@
 const FIREBASE_URL = "https://gromec-outlook-vba-default-rtdb.firebaseio.com/";
 
 // Mis a jour manuellement a chaque push de code sur GitHub (pas les donnees)
-const DERNIERE_MAJ_CODE = "2026-12-14 08:28";
-const DERNIERE_MAJ_PR = "PR #283";
+const DERNIERE_MAJ_CODE = "2026-12-14 08:34";
+const DERNIERE_MAJ_PR = "PR #284";
 document.addEventListener('drop', e => e.preventDefault());
 document.addEventListener('DOMContentLoaded', () => {
   const majEl = document.getElementById('derniereMaj');
@@ -2812,6 +2813,22 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
   }
   pasteZone.addEventListener('input', majPasteZone);
   pasteZone.addEventListener('paste', () => setTimeout(majPasteZone, 50));
+
+  document.getElementById('dlTemplatePrix').addEventListener('click', e => {
+    e.preventDefault();
+    const hdr1 = ['ItemCode','PriceList Index','PriceList Num','Prix','Currency','BasePriceList','Factor'];
+    const hdr2 = ['Code article','Index liste','No liste','Prix unitaire','Devise','Liste de base','Facteur'];
+    const ex1  = ['ART-001','0','1','12.50','CAD','',''];
+    const ex2  = ['ART-002','1','2','','','1','1.15'];
+    const tsv  = [hdr1.join('\t'), hdr2.join('\t'), ex1.join('\t'), ex2.join('\t')].join('\r\n');
+    const BOM  = '﻿';
+    const blob = new Blob([BOM + tsv], { type: 'application/vnd.ms-excel;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'Template_Import_Prix.xls';
+    a.click();
+    URL.revokeObjectURL(a.href);
+  });
 
   btnCancel.addEventListener('click', () => { modal.style.display = 'none'; });
   modal.addEventListener('click', e => { if (e.target === modal) modal.style.display = 'none'; });
