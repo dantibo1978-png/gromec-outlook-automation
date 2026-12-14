@@ -336,10 +336,10 @@ function Update-ItemPriceLists {
         $itemCode  = $cols[0].Trim()
         $plIndex   = if ($cols.Count -gt 1 -and $cols[1].Trim() -ne '') { [int]$cols[1].Trim() } else { -1 }
         $plNum     = if ($cols.Count -gt 2 -and $cols[2].Trim() -ne '') { [int]$cols[2].Trim() } else { -1 }
-        $prix      = if ($cols.Count -gt 3 -and $cols[3].Trim() -ne '') { [double]$cols[3].Trim() } else { $null }
+        $prix      = if ($cols.Count -gt 3 -and $cols[3].Trim() -ne '') { [double]($cols[3].Trim() -replace '[\$€£ ]','') } else { $null }
         $currency  = if ($cols.Count -gt 4) { $cols[4].Trim() } else { '' }
         $baseList  = if ($cols.Count -gt 5 -and $cols[5].Trim() -ne '') { [int]$cols[5].Trim() } else { $null }
-        $factor    = if ($cols.Count -gt 6 -and $cols[6].Trim() -ne '') { [double]$cols[6].Trim() } else { $null }
+        $factor    = if ($cols.Count -gt 6 -and $cols[6].Trim() -ne '') { [double]($cols[6].Trim() -replace '[\$€£ ]','') } else { $null }
         if ([string]::IsNullOrEmpty($itemCode)) { continue }
         if ($plNum -eq -1) { continue }
 
