@@ -290,16 +290,18 @@ async function handleFetchPricelist(request) {
   }
 }
 
+const FIREBASE_URL = 'https://gromec-outlook-vba-default-rtdb.firebaseio.com';
+
 async function handleFirebaseProxy(request, url, env) {
   const headers = { 'Content-Type': 'application/json' };
-  if (!env.FIREBASE_URL || !env.FIREBASE_SECRET) {
+  if (!env.FIREBASE_SECRET) {
     return new Response(JSON.stringify({ error: 'Firebase non configure' }), { status: 500, headers });
   }
   const fbPath = url.pathname.replace('/api/firebase/', '').replace(/^\//, '');
   if (!fbPath.startsWith('gromec_vba/')) {
     return new Response(JSON.stringify({ error: 'Chemin interdit' }), { status: 403, headers });
   }
-  const target = new URL(fbPath, env.FIREBASE_URL.replace(/\/?$/, '/'));
+  const target = new URL(fbPath, FIREBASE_URL + '/');
   url.searchParams.forEach((v, k) => target.searchParams.set(k, v));
   target.searchParams.set('auth', env.FIREBASE_SECRET);
   const opts = { method: request.method, headers: {} };
