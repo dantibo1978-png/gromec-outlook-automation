@@ -1938,7 +1938,7 @@ while ($true) {
 
     # ── Import prix depuis le dashboard (drop zone) ────────────────────────────
     if ($checkQueues) { try {
-        $shallowPrix = Invoke-Firebase -Uri "$FirebaseUrl/gromec_vba/imports_prix.json?shallow=true" -Method Get -TimeoutSec 5
+        $shallowPrix = Invoke-Firebase -Uri "$FirebaseUrl/gromec_vba/imports_prix.json?shallow=true" -Method Get -TimeoutSec 10
         $importsPrix = if ($null -ne $shallowPrix -and $shallowPrix -ne "null") { Invoke-Firebase -Uri "$FirebaseUrl/gromec_vba/imports_prix.json" -Method Get -TimeoutSec 10 } else { $null }
         if ($null -ne $importsPrix -and $importsPrix -ne "null") {
             foreach ($cleIP in $importsPrix.PSObject.Properties.Name) {
@@ -2017,7 +2017,7 @@ while ($true) {
 
     # ── Requetes SAP (lecture/ecriture depuis le dashboard) ─────────────────────
     if ($checkQueues) { try {
-        $shallowQ = Invoke-Firebase -Uri "$FirebaseUrl/gromec_vba/sap_queries.json?shallow=true" -Method Get -TimeoutSec 5
+        $shallowQ = Invoke-Firebase -Uri "$FirebaseUrl/gromec_vba/sap_queries.json?shallow=true" -Method Get -TimeoutSec 10
         $queries = if ($null -ne $shallowQ -and $shallowQ -ne "null") { Invoke-Firebase -Uri "$FirebaseUrl/gromec_vba/sap_queries.json" -Method Get -TimeoutSec 10 } else { $null }
         if ($null -ne $queries -and $queries -ne "null") {
             foreach ($cleQ in $queries.PSObject.Properties.Name) {
@@ -2102,7 +2102,7 @@ while ($true) {
 
     # ── Mises a jour SAP (ecriture depuis le dashboard) ──────────────────────────
     if ($checkQueues) { try {
-        $shallowU = Invoke-Firebase -Uri "$FirebaseUrl/gromec_vba/sap_updates.json?shallow=true" -Method Get -TimeoutSec 5
+        $shallowU = Invoke-Firebase -Uri "$FirebaseUrl/gromec_vba/sap_updates.json?shallow=true" -Method Get -TimeoutSec 10
         $updates = if ($null -ne $shallowU -and $shallowU -ne "null") { Invoke-Firebase -Uri "$FirebaseUrl/gromec_vba/sap_updates.json" -Method Get -TimeoutSec 10 } else { $null }
         if ($null -ne $updates -and $updates -ne "null") {
             foreach ($cleU in $updates.PSObject.Properties.Name) {
@@ -2169,7 +2169,7 @@ while ($true) {
 
     # ── Import LeadTime depuis l'outil delais-produits ──────────────────────────
     if ($checkQueues) { try {
-        $shallowLT = Invoke-Firebase -Uri "$FirebaseUrl/gromec_vba/leadtime_dtw.json?shallow=true" -Method Get -TimeoutSec 5
+        $shallowLT = Invoke-Firebase -Uri "$FirebaseUrl/gromec_vba/leadtime_dtw.json?shallow=true" -Method Get -TimeoutSec 10
         $importsLT = if ($null -ne $shallowLT -and $shallowLT -ne "null") { Invoke-Firebase -Uri "$FirebaseUrl/gromec_vba/leadtime_dtw.json" -Method Get -TimeoutSec 10 } else { $null }
         if ($null -ne $importsLT -and $importsLT -ne "null") {
             foreach ($cleLT in $importsLT.PSObject.Properties.Name) {
@@ -2215,7 +2215,7 @@ while ($true) {
 
     # ── Sync ShipDate (dates de livraison confirmees par relance) ──────────────
     if ($checkQueues) { try {
-        $shallowSD = Invoke-Firebase -Uri "$FirebaseUrl/gromec_vba/sap_shipdate_a_synchroniser.json?shallow=true" -Method Get -TimeoutSec 5
+        $shallowSD = Invoke-Firebase -Uri "$FirebaseUrl/gromec_vba/sap_shipdate_a_synchroniser.json?shallow=true" -Method Get -TimeoutSec 10
         $jobsShipDate = if ($null -ne $shallowSD -and $shallowSD -ne "null") { Invoke-Firebase -Uri "$FirebaseUrl/gromec_vba/sap_shipdate_a_synchroniser.json" -Method Get -TimeoutSec 10 } else { $null }
         if ($null -ne $jobsShipDate -and $jobsShipDate -ne "null") {
             $clesEnAttente = @($jobsShipDate.PSObject.Properties | Where-Object { $_.Value.statut -eq 'attente' })
@@ -2305,7 +2305,7 @@ while ($true) {
 
     # ── Import Fullbox (PurPackUn + QryGroup26) depuis le dashboard ────────────
     if ($checkQueues) { try {
-        $shallowFB = Invoke-Firebase -Uri "$FirebaseUrl/gromec_vba/imports_fullbox.json?shallow=true" -Method Get -TimeoutSec 5
+        $shallowFB = Invoke-Firebase -Uri "$FirebaseUrl/gromec_vba/imports_fullbox.json?shallow=true" -Method Get -TimeoutSec 10
         $importsFB = if ($null -ne $shallowFB -and $shallowFB -ne "null") { Invoke-Firebase -Uri "$FirebaseUrl/gromec_vba/imports_fullbox.json" -Method Get -TimeoutSec 10 } else { $null }
         if ($null -ne $importsFB -and $importsFB -ne "null") {
             foreach ($cleFB in $importsFB.PSObject.Properties.Name) {
