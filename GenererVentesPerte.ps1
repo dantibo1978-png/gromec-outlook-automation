@@ -1609,7 +1609,8 @@ Private Sub AppliquerModifs(ws As Worksheet, avecCascade As Boolean)
                         If nb <= 25 Then resumeTxt = resumeTxt & vbCrLf & art & "  liste " & liste & _
                             " -> PRIX NET " & Format(CDbl(pv), "0.00")
                     End If
-                ElseIf Different(ws.Cells(r, 9).Value2, ws.Cells(r, COL_ORIG + 3).Value2) Then
+                ElseIf Different(ws.Cells(r, 9).Value2, ws.Cells(r, COL_ORIG + 3).Value2) _
+                       And Not Different(ws.Cells(r, 7).Value2, ws.Cells(r, COL_ORIG + 1).Value2) Then
                     erreurs = erreurs & vbCrLf & "Ligne " & r & ": prix modifie en I -> mettre Y en S (prix net)"
                 ElseIf Not IsNumeric(lie) Or Trim(CStr(lie)) = "" Then
                     erreurs = erreurs & vbCrLf & "Ligne " & r & ": 'Lie a' invalide"
