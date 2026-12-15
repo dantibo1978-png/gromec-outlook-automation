@@ -672,7 +672,7 @@ Private Sub LancerAnalyse(ws As Worksheet, parArticle As Boolean, Optional silen
 
     ' 4) Prix speciaux par quantite (SPP2, periode non expiree)
     sql = "SELECT" & selItem & ", x.""CardCode"", c.""CardName"", d.""ListNum"", l.""ListName"", d.""FromDate"", d.""ToDate""," & _
-          " x.""LINENUM"", x.""Amount"" AS ""Qte"", x.""Currency"" AS ""Devise"", x.""Price"" AS ""Prix""" & _
+          " x.""LINENUM"", x.""Amount"" AS ""Qte"", d.""Currency"" AS ""Devise"", x.""Price"" AS ""Prix""" & _
           " FROM ""SPP2"" x" & _
           " JOIN ""SPP1"" d ON d.""ItemCode"" = x.""ItemCode"" AND d.""CardCode"" = x.""CardCode"" AND d.""LINENUM"" = x.""SPP1LNum""" & _
           joinItem & _
