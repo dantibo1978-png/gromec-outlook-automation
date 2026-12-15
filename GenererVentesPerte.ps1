@@ -1940,10 +1940,11 @@ Private Sub Worksheet_Change(ByVal Target As Range)
         If Trim(CStr(Me.Range("B2").Value)) <> "" Then Application.Run "RechercherArticleSilencieux"
         Exit Sub
     End If
-    Dim cout As Double, base As Double, pctV As Double
+    Dim cout As Double, base As Double, pctV As Double, pxV As Double, fac As Double
     On Error GoTo Fin
+    Application.EnableEvents = False
 
-    ' 1) K = % profit voulu -> Facteur (G) = cout retenu x (1 + %) / prix base   [prix a facteur]
+    ' 1) K = % profit voulu -> Facteur (G), Prix vente (I), Profit % (J), Prix Net (S) = N
     Set zone = Application.Intersect(Target, Me.Range("K6:K100000"))
     If Not zone Is Nothing Then
         If zone.Cells.Count <= 5000 Then
@@ -1953,15 +1954,18 @@ Private Sub Worksheet_Change(ByVal Target As Range)
                     If CStr(Me.Cells(r, 1).Value) <> "Liste de prix" Then
                         MsgBox "Ligne " & r & ": seulement pour les lignes 'Liste de prix'.", vbExclamation
                     Else
-                        ' Un facteur -> ce n'est plus un prix net
                         If UCase(Trim(CStr(Me.Cells(r, 19).Value2))) <> "N" Then Me.Cells(r, 19).Value = "N"
                         cout = CDbl(Me.Cells(r, 21).Value2)
                         base = 0
                         If IsNumeric(Me.Cells(r, 8).Value2) And Trim(CStr(Me.Cells(r, 8).Value2)) <> "" Then base = CDbl(Me.Cells(r, 8).Value2)
                         If base > 0 And CStr(Me.Cells(r, 6).Value2) = CStr(Me.Cells(r, 41).Value2) Then
-                            Me.Cells(r, 7).Value = Round(cout * (1 + CDbl(c.Value2) / 100) / base, 2)
+                            fac = Round(cout * (1 + CDbl(c.Value2) / 100) / base, 2)
+                            Me.Cells(r, 7).Value = fac
+                            pxV = Round(base * fac, 2)
+                            Me.Cells(r, 9).Value = pxV
+                            If cout > 0 Then Me.Cells(r, 10).Value = (pxV - cout) / cout
+                            HiliteCell r, 7: HiliteCell r, 9: HiliteCell r, 19
                         Else
-                            ' Prix de base inconnu ou 'Lie a' change : facteur calcule a l'application avec le prix de base SAP
                             Application.StatusBar = "Ligne " & r & ": facteur calcule a l'application (verifier 'Lie a' en F)."
                         End If
                     End If
@@ -1970,7 +1974,7 @@ Private Sub Worksheet_Change(ByVal Target As Range)
         End If
     End If
 
-    ' 2) T = % marge -> Prix vente (I) = cout retenu / (1 - %), Prix Net (S) = Y   [prix net]
+    ' 2) T = % marge -> Prix vente (I), Profit % (J), Prix Net (S) = Y
     Set zone = Application.Intersect(Target, Me.Range("T6:T100000"))
     If Not zone Is Nothing Then
         If zone.Cells.Count <= 5000 Then
@@ -1984,15 +1988,18 @@ Private Sub Worksheet_Change(ByVal Target As Range)
                         MsgBox "Ligne " & r & ": % marge doit etre entre 0 et 99.", vbExclamation
                     Else
                         cout = CDbl(Me.Cells(r, 21).Value2)
-                        Me.Cells(r, 9).Value = Round(cout / (1 - pctV / 100), 2)
+                        pxV = Round(cout / (1 - pctV / 100), 2)
+                        Me.Cells(r, 9).Value = pxV
+                        If cout > 0 Then Me.Cells(r, 10).Value = (pxV - cout) / cout
                         If UCase(Trim(CStr(Me.Cells(r, 19).Value2))) <> "Y" Then Me.Cells(r, 19).Value = "Y"
+                        HiliteCell r, 9: HiliteCell r, 19
                     End If
                 End If
             Next c
         End If
     End If
 
-    ' 3) Facteur (G) modifie sur un prix net -> Prix Net (S) = N
+    ' 3) Facteur (G) -> Prix vente (I) = base x facteur, Profit % (J), Prix Net (S) = N si etait Y
     Set zone = Application.Intersect(Target, Me.Range("G6:G100000"))
     If Not zone Is Nothing Then
         If zone.Cells.Count <= 5000 Then
@@ -2000,42 +2007,105 @@ Private Sub Worksheet_Change(ByVal Target As Range)
                 r = c.Row
                 If Trim(CStr(Me.Cells(r, 3).Value)) <> "" And CStr(Me.Cells(r, 1).Value) = "Liste de prix" _
                    And IsNumeric(c.Value2) And Trim(CStr(c.Value2)) <> "" Then
-                    If CDbl(c.Value2) > 0 And UCase(Trim(CStr(Me.Cells(r, 19).Value2))) = "Y" Then Me.Cells(r, 19).Value = "N"
+                    fac = CDbl(c.Value2)
+                    If fac > 0 Then
+                        If UCase(Trim(CStr(Me.Cells(r, 19).Value2))) = "Y" Then Me.Cells(r, 19).Value = "N"
+                        base = 0
+                        If IsNumeric(Me.Cells(r, 8).Value2) And Trim(CStr(Me.Cells(r, 8).Value2)) <> "" Then base = CDbl(Me.Cells(r, 8).Value2)
+                        If base > 0 Then
+                            pxV = Round(base * fac, 2)
+                            Me.Cells(r, 9).Value = pxV
+                            cout = 0
+                            If IsNumeric(Me.Cells(r, 21).Value2) And Trim(CStr(Me.Cells(r, 21).Value2)) <> "" Then cout = CDbl(Me.Cells(r, 21).Value2)
+                            If cout > 0 Then Me.Cells(r, 10).Value = (pxV - cout) / cout
+                            HiliteCell r, 9: HiliteCell r, 19
+                        End If
+                    End If
                 End If
             Next c
         End If
     End If
 
-    ' 4) Surligne en jaune F-G-I-S modifiees
-    Set zone = Application.Intersect(Target, Me.Range("F6:G100000,I6:I100000,S6:S100000"))
-    If zone Is Nothing Then Exit Sub
-    If zone.Cells.Count > 5000 Then Exit Sub
-    Dim col As Long, a As Variant, o As Variant, dif As Boolean
-    For Each c In zone.Cells
-        r = c.Row
-        If Trim(CStr(Me.Cells(r, 3).Value)) <> "" Then
-            Select Case c.Column
-                Case 6: col = 41
-                Case 7: col = 42
-                Case 19: col = 43
-                Case Else: col = 44
-            End Select
-            a = c.Value2: o = Me.Cells(r, col).Value2
-            If IsNumeric(a) And IsNumeric(o) And Trim(CStr(a)) <> "" And Trim(CStr(o)) <> "" Then
-                dif = Abs(CDbl(a) - CDbl(o)) > 0.000001
-            Else
-                dif = UCase(Trim(CStr(a))) <> UCase(Trim(CStr(o)))
-            End If
-            If dif Then
-                c.Interior.Color = RGB(255, 255, 0)
-            ElseIf Me.Cells(r, 1).Interior.ColorIndex = xlNone Then
-                c.Interior.ColorIndex = xlNone
-            Else
-                c.Interior.Color = Me.Cells(r, 1).Interior.Color
-            End If
+    ' 4) Prix vente (I) -> Facteur (G) = prix / base (si pas net), Profit % (J)
+    Set zone = Application.Intersect(Target, Me.Range("I6:I100000"))
+    If Not zone Is Nothing Then
+        If zone.Cells.Count <= 5000 Then
+            For Each c In zone.Cells
+                r = c.Row
+                If Trim(CStr(Me.Cells(r, 3).Value)) <> "" And CStr(Me.Cells(r, 1).Value) = "Liste de prix" _
+                   And IsNumeric(c.Value2) And Trim(CStr(c.Value2)) <> "" Then
+                    pxV = CDbl(c.Value2)
+                    base = 0
+                    If IsNumeric(Me.Cells(r, 8).Value2) And Trim(CStr(Me.Cells(r, 8).Value2)) <> "" Then base = CDbl(Me.Cells(r, 8).Value2)
+                    If base > 0 And UCase(Trim(CStr(Me.Cells(r, 19).Value2))) <> "Y" Then
+                        Me.Cells(r, 7).Value = Round(pxV / base, 4)
+                        HiliteCell r, 7
+                    End If
+                    cout = 0
+                    If IsNumeric(Me.Cells(r, 21).Value2) And Trim(CStr(Me.Cells(r, 21).Value2)) <> "" Then cout = CDbl(Me.Cells(r, 21).Value2)
+                    If cout > 0 Then Me.Cells(r, 10).Value = (pxV - cout) / cout
+                End If
+            Next c
         End If
-    Next c
+    End If
+
+    ' 5) Surligne en jaune F-G-I-S modifiees
+    Set zone = Application.Intersect(Target, Me.Range("F6:G100000,I6:I100000,S6:S100000"))
+    If Not zone Is Nothing Then
+        If zone.Cells.Count <= 5000 Then
+            Dim col As Long, a As Variant, o As Variant, dif As Boolean
+            For Each c In zone.Cells
+                r = c.Row
+                If Trim(CStr(Me.Cells(r, 3).Value)) <> "" Then
+                    Select Case c.Column
+                        Case 6: col = 41
+                        Case 7: col = 42
+                        Case 19: col = 43
+                        Case Else: col = 44
+                    End Select
+                    a = c.Value2: o = Me.Cells(r, col).Value2
+                    If IsNumeric(a) And IsNumeric(o) And Trim(CStr(a)) <> "" And Trim(CStr(o)) <> "" Then
+                        dif = Abs(CDbl(a) - CDbl(o)) > 0.000001
+                    Else
+                        dif = UCase(Trim(CStr(a))) <> UCase(Trim(CStr(o)))
+                    End If
+                    If dif Then
+                        c.Interior.Color = RGB(255, 255, 0)
+                    ElseIf Me.Cells(r, 1).Interior.ColorIndex = xlNone Then
+                        c.Interior.ColorIndex = xlNone
+                    Else
+                        c.Interior.Color = Me.Cells(r, 1).Interior.Color
+                    End If
+                End If
+            Next c
+        End If
+    End If
 Fin:
+    Application.EnableEvents = True
+End Sub
+
+Private Sub HiliteCell(ByVal r As Long, ByVal cl As Long)
+    Dim col As Long, a As Variant, o As Variant, dif As Boolean
+    Select Case cl
+        Case 6: col = 41
+        Case 7: col = 42
+        Case 19: col = 43
+        Case 9: col = 44
+        Case Else: Exit Sub
+    End Select
+    a = Me.Cells(r, cl).Value2: o = Me.Cells(r, col).Value2
+    If IsNumeric(a) And IsNumeric(o) And Trim(CStr(a)) <> "" And Trim(CStr(o)) <> "" Then
+        dif = Abs(CDbl(a) - CDbl(o)) > 0.000001
+    Else
+        dif = UCase(Trim(CStr(a))) <> UCase(Trim(CStr(o)))
+    End If
+    If dif Then
+        Me.Cells(r, cl).Interior.Color = RGB(255, 255, 0)
+    ElseIf Me.Cells(r, 1).Interior.ColorIndex = xlNone Then
+        Me.Cells(r, cl).Interior.ColorIndex = xlNone
+    Else
+        Me.Cells(r, cl).Interior.Color = Me.Cells(r, 1).Interior.Color
+    End If
 End Sub
 '@
     foreach ($c in $wb.VBProject.VBComponents) {
