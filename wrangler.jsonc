@@ -12,5 +12,8 @@
   },
   "compatibility_flags": [
     "nodejs_compat"
-  ]
+  ],
+  "vars": {
+    "FIREBASE_URL": "https://gromec-outlook-vba-default-rtdb.firebaseio.com"
+  }
 }
