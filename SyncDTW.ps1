@@ -669,8 +669,8 @@ function Flush-Logs {
             $k = (Get-Date).ToString("yyyyMMddHHmmss") + "_" + (New-Guid).ToString("N").Substring(0,8)
             $batch[$k] = $e
         }
-        $jsonBytes = [System.Text.Encoding]::UTF8.GetBytes(($batch | ConvertTo-Json -Compress -Depth 3))
-        $null = Invoke-Firebase -Uri "$FirebaseUrl/gromec_vba/logs.json" -Method Patch -Body $jsonBytes -ContentType "application/json; charset=utf-8" -TimeoutSec 5
+        $jsonStr = ($batch | ConvertTo-Json -Compress -Depth 3)
+        $null = Invoke-Firebase -Uri "$FirebaseUrl/gromec_vba/logs.json" -Method Patch -Body $jsonStr -ContentType "application/json; charset=utf-8" -TimeoutSec 5
         $Script:LogBuffer.Clear()
     } catch {
         Write-Host "[FLUSH-LOGS ERREUR] $($_.Exception.Message)"
