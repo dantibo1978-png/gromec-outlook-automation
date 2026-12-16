@@ -1494,103 +1494,8 @@ try {
     Write-Log "WARN  Erreur migration actionRequise : $($_.Exception.Message)"
 }
 
-$Script:DernierCheckBrouillons = [datetime]::MinValue
 $Script:DernierCheckQueues = [datetime]::MinValue
 $Script:DernierScanInbox = [datetime]::MinValue
-$Script:ListeNoDelivro = @()
-
-function Sync-ListeNoDelivro {
-    try {
-        $rep = Invoke-Firebase -Uri "$FirebaseUrl/gromec_vba/parametres/no_delivro.json" -Method Get -TimeoutSec 5
-        if ($null -ne $rep -and $rep -ne "null") {
-            $Script:ListeNoDelivro = @()
-            foreach ($prop in $rep.PSObject.Properties) {
-                $val = $prop.Value
-                if ($val -is [PSCustomObject] -and $val.domaine) {
-                    $Script:ListeNoDelivro += $val.domaine
-                } else {
-                    $Script:ListeNoDelivro += $prop.Name.Replace('_', '.')
-                }
-            }
-        } else {
-            $Script:ListeNoDelivro = @()
-        }
-    } catch {}
-}
-
-function Invoke-VerifierBrouillonsDelivro {
-    param([object]$Outlook)
-    if (-not $Outlook) { return }
-    if ($Script:ListeNoDelivro.Count -eq 0) { return }
-
-    $ns = $null; $drafts = $null
-    try {
-        $ns = $Outlook.GetNamespace("MAPI")
-        $drafts = $ns.GetDefaultFolder(16)  # olFolderDrafts
-        $nomCategorie = "NO DELIVRO"
-
-        try {
-            $categories = $ns.Categories
-            $existe = $false
-            foreach ($cat in $categories) { if ($cat.Name -eq $nomCategorie) { $existe = $true; break } }
-            if (-not $existe) {
-                $ns.Categories.Add($nomCategorie, 6)  # 6 = olCategoryColorRed
-            }
-        } catch {}
-
-        # Collecter les items AVANT de modifier pour ne pas corrompre l'iterateur COM
-        $itemsAModifier = @()
-        $allItems = $drafts.Items
-        for ($idx = $allItems.Count; $idx -ge 1; $idx--) {
-            $item = $null
-            try {
-                $item = $allItems.Item($idx)
-                if ($item.Class -ne 43) { continue }
-
-                $destinataires = @()
-                foreach ($recip in $item.Recipients) {
-                    try { $addr = $recip.Address.ToLower() } catch { try { $addr = $recip.AddressEntry.GetExchangeUser().PrimarySmtpAddress.ToLower() } catch { $addr = "" } }
-                    if ($addr) { $destinataires += $addr }
-                }
-
-                $doitAjouter = $false
-                foreach ($fourn in $Script:ListeNoDelivro) {
-                    $fournLower = $fourn.ToLower()
-                    foreach ($dest in $destinataires) {
-                        if ($dest -like "*$fournLower*") { $doitAjouter = $true; break }
-                    }
-                    if ($doitAjouter) { break }
-                }
-
-                $dejaCategorie = ($item.Categories -split ',\s*') -contains $nomCategorie
-
-                if ($doitAjouter -and -not $dejaCategorie) {
-                    if ($item.Categories -and $item.Categories.Trim() -ne "") {
-                        $item.Categories = $item.Categories + ", $nomCategorie"
-                    } else {
-                        $item.Categories = $nomCategorie
-                    }
-                    $item.Save()
-                    Write-Log "INFO  Brouillon categorise '$nomCategorie' pour: $($item.Subject)"
-                } elseif (-not $doitAjouter -and $dejaCategorie) {
-                    $cats = ($item.Categories -split ',\s*') | Where-Object { $_ -ne $nomCategorie }
-                    $item.Categories = ($cats -join ', ')
-                    $item.Save()
-                    Write-Log "INFO  Brouillon categorie '$nomCategorie' retiree pour: $($item.Subject)"
-                }
-            } catch {
-                # skip item
-            } finally {
-                if ($item) { try { [System.Runtime.InteropServices.Marshal]::ReleaseComObject($item) | Out-Null } catch {} }
-            }
-        }
-    } catch {
-        Write-Log "WARN  Erreur verification brouillons Delivro : $($_.Exception.Message)"
-    } finally {
-        if ($drafts) { try { [System.Runtime.InteropServices.Marshal]::ReleaseComObject($drafts) | Out-Null } catch {} }
-        if ($ns)     { try { [System.Runtime.InteropServices.Marshal]::ReleaseComObject($ns) | Out-Null } catch {} }
-    }
-}
 
 $DerniereePurgeLogs = Get-Date "2000-01-01"
 
@@ -1762,16 +1667,6 @@ while ($true) {
     if ($Script:ParamActiverEnvoiRelance -and $Script:OutlookRelance) {
         try { Invoke-EnvoiRelancesAutomatiques -Outlook $Script:OutlookRelance }
         catch { Write-Log "ERREUR Invoke-EnvoiRelancesAutomatiques : $($_.Exception.Message)" }
-    }
-
-    # Verifier les brouillons Outlook pour ajouter "NE PAS UTILISER DELIVRO" (toutes les 60s)
-    if (((Get-Date) - $Script:DernierCheckBrouillons).TotalSeconds -ge 60) {
-        Sync-ListeNoDelivro
-        $outlookBrouillon = Get-OutlookInstance
-        if ($outlookBrouillon) {
-            Invoke-VerifierBrouillonsDelivro -Outlook $outlookBrouillon
-        }
-        $Script:DernierCheckBrouillons = Get-Date
     }
 
     # Scanner les courriels non traites dans la boite de reception (toutes les 120s)
