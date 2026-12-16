@@ -227,6 +227,8 @@ Option Explicit
 
 Private mSapUser As String
 Private mSapPass As String
+Private mCoSAP As Object      ' connexion SAP reutilisable (auto-deconnexion 60s)
+Private mSAPTimer As Date
 Private mErreurs As String
 Private mSkipManuel As Long
 ' Arbre des listes (Recherche article)
@@ -309,8 +311,17 @@ Private Function GetSAPLogin() As Boolean
 End Function
 
 Private Function ConnectSAP() As Object
-    Dim company As Object
-    Set company = CreateObject("SAPbobsCOM.Company")
+    If Not mCoSAP Is Nothing Then
+        On Error Resume Next
+        Dim ok As Boolean: ok = CBool(CallByName(mCoSAP, "Connected", VbGet))
+        On Error GoTo 0
+        If ok Then
+            PlanifierDeconnexion
+            Set ConnectSAP = mCoSAP
+            Exit Function
+        End If
+        Set mCoSAP = Nothing
+    End If
 
     If mSapUser = "" Or mSapPass = "" Then
         If Not GetSAPLogin() Then
@@ -318,6 +329,8 @@ Private Function ConnectSAP() As Object
         End If
     End If
 
+    Dim company As Object
+    Set company = CreateObject("SAPbobsCOM.Company")
     company.Server = "NDB@hana:30013"
     company.DbServerType = 9
     company.CompanyDB = "SAP_GROMEC_PROD"
@@ -332,8 +345,28 @@ Private Function ConnectSAP() As Object
         mSapPass = ""
         Set ConnectSAP = Nothing: Exit Function
     End If
+    Set mCoSAP = company
+    PlanifierDeconnexion
     Set ConnectSAP = company
 End Function
+
+Private Sub PlanifierDeconnexion()
+    On Error Resume Next
+    If mSAPTimer > 0 Then Application.OnTime mSAPTimer, "DeconnecterSAPCache", , False
+    On Error GoTo 0
+    mSAPTimer = Now + TimeSerial(0, 1, 0)
+    Application.OnTime mSAPTimer, "DeconnecterSAPCache"
+End Sub
+
+Public Sub DeconnecterSAPCache()
+    If Not mCoSAP Is Nothing Then
+        On Error Resume Next
+        mCoSAP.Disconnect
+        On Error GoTo 0
+        Set mCoSAP = Nothing
+    End If
+    mSAPTimer = 0
+End Sub
 
 Private Function RunQuery(company As Object, sql As String) As Object
     Dim rs As Object
@@ -474,7 +507,7 @@ ErrCGL:
     MsgBox "Erreur: " & Err.Description, vbCritical
 CleanCGL:
     On Error Resume Next
-    co.Disconnect: Set co = Nothing
+    Set co = Nothing
     Application.ScreenUpdating = True
     Application.StatusBar = False
 End Sub
@@ -799,7 +832,7 @@ ErrAVP:
     MsgBox "Erreur: " & Err.Description, vbCritical
 CleanAVP:
     On Error Resume Next
-    co.Disconnect: Set co = Nothing
+    Set co = Nothing
     Application.Calculation = xlCalculationAutomatic
     Application.EnableEvents = True
     Application.ScreenUpdating = True
@@ -1199,7 +1232,7 @@ ErrCI:
     MsgBox "Erreur: " & Err.Description, vbCritical
 FinCI:
     On Error Resume Next
-    co.Disconnect: Set co = Nothing
+    Set co = Nothing
     Application.EnableEvents = True
     Application.ScreenUpdating = True
     Application.StatusBar = False
@@ -1246,7 +1279,7 @@ Public Sub CorrigerTousIncoherents()
     fU.Close
     WriteLog "CORRIGE INCOHERENTS (masse): " & total & " prix dont " & nLiees & " listes liees" & IIf(msgErr <> "", " ERREUR: " & msgErr, "")
     On Error Resume Next
-    co.Disconnect: Set co = Nothing
+    Set co = Nothing
     On Error GoTo 0
     Application.StatusBar = False
 
@@ -1473,7 +1506,7 @@ ErrCS:
     MsgBox "Erreur: " & Err.Description, vbCritical
 FinCS:
     On Error Resume Next
-    co.Disconnect: Set co = Nothing
+    Set co = Nothing
     Application.StatusBar = False
     On Error GoTo 0
     LancerAnalyse ws, True, True
@@ -1590,7 +1623,7 @@ Private Sub CorrigerIncoherents(ws As Worksheet)
     Next k
     fU.Close
     On Error Resume Next
-    co.Disconnect: Set co = Nothing
+    Set co = Nothing
     On Error GoTo 0
     Application.StatusBar = False
 
@@ -1842,7 +1875,7 @@ LigneSuivante:
     fU.Close
 
     On Error Resume Next
-    co.Disconnect: Set co = Nothing
+    Set co = Nothing
     On Error GoTo 0
     Application.StatusBar = False
 
@@ -2027,7 +2060,7 @@ Public Sub AnnulerDerniereModif()
     Next i
 
     On Error Resume Next
-    co.Disconnect: Set co = Nothing
+    Set co = Nothing
     If fso.FileExists(p & ".annule") Then fso.DeleteFile p & ".annule"
     fso.MoveFile p, p & ".annule"
     On Error GoTo 0
@@ -2245,6 +2278,13 @@ End Sub
             $nm = ""
             try { $nm = $c.Properties.Item("Name").Value } catch {}
             if ($nm -eq "Recherche article" -or $nm -eq "Ventes a perte") { $c.CodeModule.AddFromString($sheetCode) }
+            if ($nm -eq "ThisWorkbook" -or $c.Name -eq "ThisWorkbook") {
+                $c.CodeModule.AddFromString(@'
+Private Sub Workbook_BeforeClose(Cancel As Boolean)
+    DeconnecterSAPCache
+End Sub
+'@)
+            }
         }
     }
 } catch {
