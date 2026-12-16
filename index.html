@@ -1467,8 +1467,8 @@ const FIREBASE_URL = "/api/firebase/";
 function fbFetch(path, opts) { return fetch(FIREBASE_URL + path, opts); }
 
 // Mis a jour manuellement a chaque push de code sur GitHub (pas les donnees)
-const DERNIERE_MAJ_CODE = "2026-12-16 13:05";
-const DERNIERE_MAJ_PR = "PR #314";
+const DERNIERE_MAJ_CODE = "2026-12-16 13:10";
+const DERNIERE_MAJ_PR = "PR #315";
 document.addEventListener('drop', e => e.preventDefault());
 document.addEventListener('DOMContentLoaded', () => {
   const majEl = document.getElementById('derniereMaj');
@@ -3209,6 +3209,16 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
     </div>
 
     <div class="param-section">
+      <h4>Mots-clés « note de livraison »</h4>
+      <p style="color:var(--muted);font-size:12px;margin:0 0 10px;">Mots recherchés dans le corps du premier courriel d'un bon de commande (sujet « Commande fournisseur&nbsp;- » ou « Purchase order&nbsp;- », sans RE:/TR:). Ceux qui sont trouvés sont écrits dans le champ SAP <code>U_GRO_NoteLiv</code> de l'en-tête du bon de commande. Majuscules et accents sans importance. Une valeur déjà présente dans SAP n'est jamais écrasée.</p>
+      <div class="param-chips" id="listeMotsClesLivraison"></div>
+      <div class="param-add-row">
+        <input type="text" id="inputMotCleLivraison" placeholder="Ex: Delivro">
+        <button id="btnAjouterMotCleLivraison">Ajouter</button>
+      </div>
+    </div>
+
+    <div class="param-section">
       <h4>Classification & matching</h4>
       <div class="param-field-row">
         <label>Tolérance de prix (écart acceptable)</label>
@@ -3303,7 +3313,7 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
   };
 
   async function chargerParametres(){
-    await Promise.all([chargerSujetsExclus(), chargerDomainesExclus(), chargerValeurs()]);
+    await Promise.all([chargerSujetsExclus(), chargerDomainesExclus(), chargerMotsClesLivraison(), chargerValeurs()]);
   }
 
   async function chargerValeurs(){
@@ -3408,6 +3418,53 @@ document.getElementById('logTxtFilter').addEventListener('input', rendreLogs);
   document.getElementById('inputDomaineExclu').addEventListener('keydown', e => {
     if (e.key === 'Enter') document.getElementById('btnAjouterDomaine').click();
   });
+
+  // --- Mots-clés livraison (U_GRO_NoteLiv) ---
+  async function chargerMotsClesLivraison(){
+    const cont = document.getElementById('listeMotsClesLivraison');
+    cont.innerHTML = '<p class="param-empty">Chargement…</p>';
+    try {
+      const rep = await fetch(FB + 'mots_cles_livraison.json');
+      const data = await rep.json();
+      cont.innerHTML = '';
+      if (!data || Object.keys(data).length === 0) {
+        cont.innerHTML = '<p class="param-empty">Aucun mot-clé configuré.</p>';
+        return;
+      }
+      const sorted = Object.entries(data)
+        .map(([cle, val]) => ({cle, mot: typeof val === 'object' ? (val.mot || cle) : val}))
+        .sort((a,b) => a.mot.localeCompare(b.mot));
+      for (const {cle, mot} of sorted) {
+        const chip = document.createElement('span');
+        chip.className = 'param-chip';
+        chip.innerHTML = escLog(mot) + '<button class="btn-chip-del" title="Supprimer">&times;</button>';
+        chip.querySelector('.btn-chip-del').addEventListener('click', async () => {
+          await fetch(FB + 'mots_cles_livraison/' + cle + '.json', {method:'DELETE'});
+          chargerMotsClesLivraison();
+        });
+        cont.appendChild(chip);
+      }
+    } catch(e){ cont.innerHTML = '<p class="param-empty" style="color:var(--ecart)">Erreur de chargement.</p>'; }
+  }
+
+  document.getElementById('btnAjouterMotCleLivraison').addEventListener('click', async () => {
+    const input = document.getElementById('inputMotCleLivraison');
+    const mot = input.value.trim();
+    if (!mot) return;
+    const cle = mot.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+    if (!cle) return;
+    await fetch(FB + 'mots_cles_livraison/' + cle + '.json', {
+      method: 'PUT', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ mot: mot, date: new Date().toISOString() })
+    });
+    input.value = '';
+    chargerMotsClesLivraison();
+  });
+
+  document.getElementById('inputMotCleLivraison').addEventListener('keydown', e => {
+    if (e.key === 'Enter') document.getElementById('btnAjouterMotCleLivraison').click();
+  });
+
 
   // --- Helpers ---
   function creerItem(texte, cle, collection){

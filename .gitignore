@@ -7,3 +7,4 @@ package-lock.json
 RechercheCommandes_exclusions.json
 DTW/*.xml
 *.pid
+notes_livraison_traitees.txt
