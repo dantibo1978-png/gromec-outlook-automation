@@ -163,6 +163,9 @@ try {
     $b10 = $wsArt.Buttons().Add($wsArt.Range("J1").Left + 740, 2, 200, 26)
     $b10.Text = "Copier structure d'un autre article"
     $b10.OnAction = "CopierStructure"
+    $b11 = $wsArt.Buttons().Add($wsArt.Range("J1").Left + 950, 2, 200, 26)
+    $b11.Text = "Copier structure vers d'autres"
+    $b11.OnAction = "CopierStructureVers"
     $b9 = $wsRes.Buttons().Add($wsRes.Range("J1").Left + 720, 2, 180, 26)
     $b9.Text = "Corriger prix incoherents"
     $b9.OnAction = "CorrigerIncoherentsVentesPerte"
@@ -227,6 +230,8 @@ Option Explicit
 
 Private mSapUser As String
 Private mSapPass As String
+Private mCoSAP As Object      ' connexion SAP reutilisable (auto-deconnexion 60s)
+Private mSAPTimer As Date
 Private mErreurs As String
 Private mSkipManuel As Long
 ' Arbre des listes (Recherche article)
@@ -309,8 +314,17 @@ Private Function GetSAPLogin() As Boolean
 End Function
 
 Private Function ConnectSAP() As Object
-    Dim company As Object
-    Set company = CreateObject("SAPbobsCOM.Company")
+    If Not mCoSAP Is Nothing Then
+        On Error Resume Next
+        Dim ok As Boolean: ok = CBool(CallByName(mCoSAP, "Connected", VbGet))
+        On Error GoTo 0
+        If ok Then
+            PlanifierDeconnexion
+            Set ConnectSAP = mCoSAP
+            Exit Function
+        End If
+        Set mCoSAP = Nothing
+    End If
 
     If mSapUser = "" Or mSapPass = "" Then
         If Not GetSAPLogin() Then
@@ -318,6 +332,8 @@ Private Function ConnectSAP() As Object
         End If
     End If
 
+    Dim company As Object
+    Set company = CreateObject("SAPbobsCOM.Company")
     company.Server = "NDB@hana:30013"
     company.DbServerType = 9
     company.CompanyDB = "SAP_GROMEC_PROD"
@@ -332,8 +348,28 @@ Private Function ConnectSAP() As Object
         mSapPass = ""
         Set ConnectSAP = Nothing: Exit Function
     End If
+    Set mCoSAP = company
+    PlanifierDeconnexion
     Set ConnectSAP = company
 End Function
+
+Private Sub PlanifierDeconnexion()
+    On Error Resume Next
+    If mSAPTimer > 0 Then Application.OnTime mSAPTimer, "DeconnecterSAPCache", , False
+    On Error GoTo 0
+    mSAPTimer = Now + TimeSerial(0, 1, 0)
+    Application.OnTime mSAPTimer, "DeconnecterSAPCache"
+End Sub
+
+Public Sub DeconnecterSAPCache()
+    If Not mCoSAP Is Nothing Then
+        On Error Resume Next
+        mCoSAP.Disconnect
+        On Error GoTo 0
+        Set mCoSAP = Nothing
+    End If
+    mSAPTimer = 0
+End Sub
 
 Private Function RunQuery(company As Object, sql As String) As Object
     Dim rs As Object
@@ -349,6 +385,18 @@ Private Function GF(rs As Object, fn As String) As Variant
     Set fld = CallByName(flds, "Item", VbMethod, fn)
     GF = CallByName(fld, "Value", VbGet)
     If Err.Number <> 0 Then GF = ""
+    On Error GoTo 0
+End Function
+
+Private Function FV(fld As Object) As Variant
+    If fld Is Nothing Then FV = "": Exit Function
+    FV = CallByName(fld, "Value", VbGet)
+End Function
+
+Private Function CacheField(flds As Object, fn As String) As Object
+    On Error Resume Next
+    Set CacheField = CallByName(flds, "Item", VbMethod, fn)
+    If Err.Number <> 0 Then Set CacheField = Nothing: Err.Clear
     On Error GoTo 0
 End Function
 
@@ -462,7 +510,7 @@ ErrCGL:
     MsgBox "Erreur: " & Err.Description, vbCritical
 CleanCGL:
     On Error Resume Next
-    co.Disconnect: Set co = Nothing
+    Set co = Nothing
     Application.ScreenUpdating = True
     Application.StatusBar = False
 End Sub
@@ -489,34 +537,56 @@ Private Function AjouterResultats(co As Object, sql As String, src As String, ws
 
     Dim arr() As Variant: ReDim arr(1 To n, 1 To COL_SPLN)
     Dim r As Long, prix As Double, cout As Double, dern As Double, q As Variant
+    ' Cache des objets Field (1 appel COM par champ au lieu de 3)
+    Dim flds As Object: Set flds = CallByName(rs, "Fields", VbGet)
+    Dim fPrix As Object: Set fPrix = CacheField(flds, "Prix")
+    Dim fCout As Object: Set fCout = CacheField(flds, "Cout")
+    Dim fGrp As Object: Set fGrp = CacheField(flds, "GrpNam")
+    Dim fIC As Object: Set fIC = CacheField(flds, "ItemCode")
+    Dim fIN As Object: Set fIN = CacheField(flds, "ItemName")
+    Dim fLN As Object: Set fLN = CacheField(flds, "ListNum")
+    Dim fLA As Object: Set fLA = CacheField(flds, "LieA")
+    Dim fFac As Object: Set fFac = CacheField(flds, "Facteur")
+    Dim fPN As Object: Set fPN = CacheField(flds, "PrixNet")
+    Dim fLNm As Object: Set fLNm = CacheField(flds, "ListName")
+    Dim fCC As Object: Set fCC = CacheField(flds, "CardCode")
+    Dim fCN As Object: Set fCN = CacheField(flds, "CardName")
+    Dim fFD As Object: Set fFD = CacheField(flds, "FromDate")
+    Dim fTD As Object: Set fTD = CacheField(flds, "ToDate")
+    Dim fQte As Object: Set fQte = CacheField(flds, "Qte")
+    Dim fDev As Object: Set fDev = CacheField(flds, "Devise")
+    Dim fLINE As Object: Set fLINE = CacheField(flds, "LINENUM")
+    Dim fDA As Object: Set fDA = CacheField(flds, "DernAchat")
+    Dim fDAD As Object: Set fDAD = CacheField(flds, "DernAchatDate")
+    Dim fPF As Object: Set fPF = CacheField(flds, "PrixFourn")
+    Dim fPB As Object: Set fPB = CacheField(flds, "PrixBase")
     For r = 1 To n
-        prix = Num(GF(rs, "Prix"))
-        cout = Num(GF(rs, "Cout"))
+        prix = Num(FV(fPrix))
+        cout = Num(FV(fCout))
         arr(r, 1) = src
-        arr(r, 2) = Txt(GF(rs, "GrpNam"))
-        arr(r, 3) = Txt(GF(rs, "ItemCode"))
-        arr(r, 4) = Txt(GF(rs, "ItemName"))
-        arr(r, 5) = GF(rs, "ListNum")
-        arr(r, 6) = GF(rs, "LieA")
-        arr(r, 7) = GF(rs, "Facteur")
-        arr(r, 19) = Txt(GF(rs, "PrixNet"))
-        arr(r, 12) = Txt(GF(rs, "ListName"))
-        arr(r, 13) = Txt(GF(rs, "CardCode"))
-        arr(r, 14) = Txt(GF(rs, "CardName"))
-        arr(r, 15) = DateVal(GF(rs, "FromDate"))
-        arr(r, 16) = DateVal(GF(rs, "ToDate"))
-        q = GF(rs, "Qte")
+        arr(r, 2) = Txt(FV(fGrp))
+        arr(r, 3) = Txt(FV(fIC))
+        arr(r, 4) = Txt(FV(fIN))
+        arr(r, 5) = FV(fLN)
+        arr(r, 6) = FV(fLA)
+        arr(r, 7) = FV(fFac)
+        arr(r, 19) = Txt(FV(fPN))
+        arr(r, 12) = Txt(FV(fLNm))
+        arr(r, 13) = Txt(FV(fCC))
+        arr(r, 14) = Txt(FV(fCN))
+        arr(r, 15) = DateVal(FV(fFD))
+        arr(r, 16) = DateVal(FV(fTD))
+        q = FV(fQte)
         If IsNumeric(q) And Txt(q) <> "" Then arr(r, 17) = CDbl(q) Else arr(r, 17) = ""
-        arr(r, 18) = Txt(GF(rs, "Devise"))
+        arr(r, 18) = Txt(FV(fDev))
         arr(r, 9) = prix
-        q = GF(rs, "LINENUM")
+        q = FV(fLINE)
         If IsNumeric(q) And Txt(q) <> "" Then arr(r, COL_SPLN) = CLng(q) Else arr(r, COL_SPLN) = ""
-        ' Sources de cout brutes (traitees par FinaliserCouts)
         arr(r, COL_TMP) = cout
-        arr(r, COL_TMP + 1) = Num(GF(rs, "DernAchat"))
-        arr(r, COL_TMP + 2) = DateVal(GF(rs, "DernAchatDate"))
-        arr(r, COL_TMP + 3) = Num(GF(rs, "PrixFourn"))
-        q = GF(rs, "PrixBase")
+        arr(r, COL_TMP + 1) = Num(FV(fDA))
+        arr(r, COL_TMP + 2) = DateVal(FV(fDAD))
+        arr(r, COL_TMP + 3) = Num(FV(fPF))
+        q = FV(fPB)
         If IsNumeric(q) And Txt(q) <> "" Then arr(r, 8) = CDbl(q) Else arr(r, 8) = ""
         MN rs
         If r Mod 500 = 0 Then
@@ -765,7 +835,7 @@ ErrAVP:
     MsgBox "Erreur: " & Err.Description, vbCritical
 CleanAVP:
     On Error Resume Next
-    co.Disconnect: Set co = Nothing
+    Set co = Nothing
     Application.Calculation = xlCalculationAutomatic
     Application.EnableEvents = True
     Application.ScreenUpdating = True
@@ -948,8 +1018,13 @@ Private Function FinaliserCouts(co As Object, ws As Worksheet, r1 As Long, r2 As
                 " FROM ""OITM"" i JOIN ""ITM1"" p ON p.""ItemCode"" = i.""ItemCode"" AND p.""PriceList"" = " & LISTE_FOURN & _
                 " WHERE i.""ItemCode"" IN (" & lot & ")")
             cnt = RC(rs)
+            If cnt > 0 Then
+                Dim fldsD As Object: Set fldsD = CallByName(rs, "Fields", VbGet)
+                Dim fdIC As Object: Set fdIC = CacheField(fldsD, "ItemCode")
+                Dim fdDF As Object: Set fdDF = CacheField(fldsD, "DF")
+            End If
             For j = 1 To cnt
-                d(CStr(GF(rs, "ItemCode"))) = DateVal(GF(rs, "DF"))
+                d(CStr(FV(fdIC))) = DateVal(FV(fdDF))
                 MN rs
             Next j
             ' Ventes des 12 derniers mois : factures - notes de credit (documents non annules)
@@ -967,8 +1042,13 @@ Private Function FinaliserCouts(co As Object, ws As Worksheet, r1 As Long, r2 As
                 Err.Clear
             Else
                 cnt = RC(rs)
+                If cnt > 0 Then
+                    Dim fldsV As Object: Set fldsV = CallByName(rs, "Fields", VbGet)
+                    Dim fvIC As Object: Set fvIC = CacheField(fldsV, "ItemCode")
+                    Dim fvQ As Object: Set fvQ = CacheField(fldsV, "Q")
+                End If
                 For j = 1 To cnt
-                    dv(CStr(GF(rs, "ItemCode"))) = Num(GF(rs, "Q"))
+                    dv(CStr(FV(fvIC))) = Num(FV(fvQ))
                     MN rs
                 Next j
             End If
@@ -1155,7 +1235,7 @@ ErrCI:
     MsgBox "Erreur: " & Err.Description, vbCritical
 FinCI:
     On Error Resume Next
-    co.Disconnect: Set co = Nothing
+    Set co = Nothing
     Application.EnableEvents = True
     Application.ScreenUpdating = True
     Application.StatusBar = False
@@ -1202,7 +1282,7 @@ Public Sub CorrigerTousIncoherents()
     fU.Close
     WriteLog "CORRIGE INCOHERENTS (masse): " & total & " prix dont " & nLiees & " listes liees" & IIf(msgErr <> "", " ERREUR: " & msgErr, "")
     On Error Resume Next
-    co.Disconnect: Set co = Nothing
+    Set co = Nothing
     On Error GoTo 0
     Application.StatusBar = False
 
@@ -1288,14 +1368,31 @@ Public Sub CopierStructure()
         "Vers: " & Replace(cibles, "'", ""), "Copier structure de prix"))
     If src = "" Then Exit Sub
     If InStr("," & Replace(cibles, "'", "") & ",", "," & src & ",") > 0 Then MsgBox "Le modele ne peut pas etre aussi une cible.", vbExclamation: Exit Sub
+    CopierProfitInterne ws, src, cibles, "Copier structure de prix"
+End Sub
 
+Public Sub CopierStructureVers()
+    Dim ws As Worksheet: Set ws = ThisWorkbook.Sheets("Recherche article")
+    Dim b2 As String: b2 = Trim(CStr(ws.Range("B2").Value))
+    If b2 = "" Then MsgBox "Entrer l'article source en B2.", vbExclamation: Exit Sub
+    If InStr(b2, ",") > 0 Or InStr(b2, ";") > 0 Then MsgBox "Un seul article source en B2.", vbExclamation: Exit Sub
+    Dim saisie As String: saisie = Trim(InputBox("Copier la structure de " & b2 & " VERS quels articles?" & vbCrLf & _
+        "(separer par virgule)", "Copier structure vers"))
+    If saisie = "" Then Exit Sub
+    Dim cibles As String: cibles = ArticlesSaisis(saisie)
+    If cibles = "" Then Exit Sub
+    If InStr("," & Replace(cibles, "'", "") & ",", "," & b2 & ",") > 0 Then MsgBox "La source ne peut pas etre aussi une cible.", vbExclamation: Exit Sub
+    CopierProfitInterne ws, b2, cibles, "Copier structure vers"
+End Sub
+
+Private Sub CopierProfitInterne(ws As Worksheet, src As String, cibles As String, titre As String)
     Application.StatusBar = "Connexion SAP..."
     Dim co As Object: Set co = ConnectSAP()
     If co Is Nothing Then Application.StatusBar = False: Exit Sub
-    On Error GoTo ErrCS
+    On Error GoTo ErrCPI
 
     Dim coutM As Double, srcM As String: coutM = CoutRetenuArticle(co, src, srcM)
-    If coutM <= 0 Then MsgBox "Cout retenu du modele " & src & " introuvable.", vbExclamation: GoTo FinCS
+    If coutM <= 0 Then MsgBox "Cout retenu du modele " & src & " introuvable.", vbExclamation: GoTo FinCPI
 
     ' Listes du modele (hors listes protegees)
     Dim rs As Object, n As Long, i As Long, j As Long, k As Long
@@ -1303,7 +1400,7 @@ Public Sub CopierStructure()
         " WHERE ""ItemCode"" = '" & Replace(src, "'", "''") & "' AND ""Price"" > 0" & _
         " AND ""PriceList"" NOT IN (" & LISTES_PROTEGEES & ")")
     n = RC(rs)
-    If n = 0 Then MsgBox "Article modele " & src & " introuvable ou sans prix.", vbExclamation: GoTo FinCS
+    If n = 0 Then MsgBox "Article modele " & src & " introuvable ou sans prix.", vbExclamation: GoTo FinCPI
     Dim L() As Long, Bs() As Long, Pct() As Double, net() As Boolean, fait() As Boolean
     ReDim L(1 To n): ReDim Bs(1 To n): ReDim Pct(1 To n): ReDim net(1 To n): ReDim fait(1 To n)
     For i = 1 To n
@@ -1351,7 +1448,7 @@ Public Sub CopierStructure()
     If MsgBox("Copier les % de profit de " & src & " (cout retenu " & Format(coutM, "0.00") & ", " & srcM & ")" & vbCrLf & _
               resumeTxt & vbCrLf & vbCrLf & n & " liste(s):" & ex & vbCrLf & vbCrLf & _
               "Listes " & LISTES_PROTEGEES & ": jamais modifiees." & vbCrLf & vbCrLf & "CONFIRMER?", _
-              vbYesNo + vbQuestion, "Copier structure de prix") <> vbYes Then GoTo FinCS
+              vbYesNo + vbQuestion, titre) <> vbYes Then GoTo FinCPI
 
     Dim fso As Object, fU As Object
     Set fso = CreateObject("Scripting.FileSystemObject")
@@ -1407,7 +1504,7 @@ Public Sub CopierStructure()
                             prixL(CStr(L(i))) = prixC
                         End If
                     End If
-                    On Error GoTo ErrCS
+                    On Error GoTo ErrCPI
                 End If
             Next k
             ' Listes de la cible liees aux listes copiees (hors copie) : recalcul du prix
@@ -1415,7 +1512,7 @@ Public Sub CopierStructure()
                 On Error Resume Next
                 nCasc = nCasc + Cascade(co, fU, CStr(c), L(ordre(k)))
                 Err.Clear
-                On Error GoTo ErrCS
+                On Error GoTo ErrCPI
             Next k
             WriteLog "COPIE % PROFIT " & src & " -> " & c & " (" & nO & " listes, cout cible " & coutC(j) & ")"
         End If
@@ -1423,13 +1520,13 @@ Public Sub CopierStructure()
     fU.Close
 
     MsgBox ok & " prix copies (meme % de profit que " & src & ")." & IIf(ko <> "", vbCrLf & vbCrLf & "Erreurs:" & ko, "") & vbCrLf & vbCrLf & _
-        "Bouton 'Annuler derniere modif' pour revenir en arriere.", IIf(ko = "", vbInformation, vbExclamation), "Copier structure de prix"
-    GoTo FinCS
-ErrCS:
+        "Bouton 'Annuler derniere modif' pour revenir en arriere.", IIf(ko = "", vbInformation, vbExclamation), titre
+    GoTo FinCPI
+ErrCPI:
     MsgBox "Erreur: " & Err.Description, vbCritical
-FinCS:
+FinCPI:
     On Error Resume Next
-    co.Disconnect: Set co = Nothing
+    Set co = Nothing
     Application.StatusBar = False
     On Error GoTo 0
     LancerAnalyse ws, True, True
@@ -1546,7 +1643,7 @@ Private Sub CorrigerIncoherents(ws As Worksheet)
     Next k
     fU.Close
     On Error Resume Next
-    co.Disconnect: Set co = Nothing
+    Set co = Nothing
     On Error GoTo 0
     Application.StatusBar = False
 
@@ -1798,7 +1895,7 @@ LigneSuivante:
     fU.Close
 
     On Error Resume Next
-    co.Disconnect: Set co = Nothing
+    Set co = Nothing
     On Error GoTo 0
     Application.StatusBar = False
 
@@ -1983,7 +2080,7 @@ Public Sub AnnulerDerniereModif()
     Next i
 
     On Error Resume Next
-    co.Disconnect: Set co = Nothing
+    Set co = Nothing
     If fso.FileExists(p & ".annule") Then fso.DeleteFile p & ".annule"
     fso.MoveFile p, p & ".annule"
     On Error GoTo 0
@@ -2201,6 +2298,13 @@ End Sub
             $nm = ""
             try { $nm = $c.Properties.Item("Name").Value } catch {}
             if ($nm -eq "Recherche article" -or $nm -eq "Ventes a perte") { $c.CodeModule.AddFromString($sheetCode) }
+            if ($nm -eq "ThisWorkbook" -or $c.Name -eq "ThisWorkbook") {
+                $c.CodeModule.AddFromString(@'
+Private Sub Workbook_BeforeClose(Cancel As Boolean)
+    DeconnecterSAPCache
+End Sub
+'@)
+            }
         }
     }
 } catch {

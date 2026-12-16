@@ -1494,103 +1494,8 @@ try {
     Write-Log "WARN  Erreur migration actionRequise : $($_.Exception.Message)"
 }
 
-$Script:DernierCheckBrouillons = [datetime]::MinValue
 $Script:DernierCheckQueues = [datetime]::MinValue
 $Script:DernierScanInbox = [datetime]::MinValue
-$Script:ListeNoDelivro = @()
-
-function Sync-ListeNoDelivro {
-    try {
-        $rep = Invoke-Firebase -Uri "$FirebaseUrl/gromec_vba/parametres/no_delivro.json" -Method Get -TimeoutSec 5
-        if ($null -ne $rep -and $rep -ne "null") {
-            $Script:ListeNoDelivro = @()
-            foreach ($prop in $rep.PSObject.Properties) {
-                $val = $prop.Value
-                if ($val -is [PSCustomObject] -and $val.domaine) {
-                    $Script:ListeNoDelivro += $val.domaine
-                } else {
-                    $Script:ListeNoDelivro += $prop.Name.Replace('_', '.')
-                }
-            }
-        } else {
-            $Script:ListeNoDelivro = @()
-        }
-    } catch {}
-}
-
-function Invoke-VerifierBrouillonsDelivro {
-    param([object]$Outlook)
-    if (-not $Outlook) { return }
-    if ($Script:ListeNoDelivro.Count -eq 0) { return }
-
-    $ns = $null; $drafts = $null
-    try {
-        $ns = $Outlook.GetNamespace("MAPI")
-        $drafts = $ns.GetDefaultFolder(16)  # olFolderDrafts
-        $nomCategorie = "NO DELIVRO"
-
-        try {
-            $categories = $ns.Categories
-            $existe = $false
-            foreach ($cat in $categories) { if ($cat.Name -eq $nomCategorie) { $existe = $true; break } }
-            if (-not $existe) {
-                $ns.Categories.Add($nomCategorie, 6)  # 6 = olCategoryColorRed
-            }
-        } catch {}
-
-        # Collecter les items AVANT de modifier pour ne pas corrompre l'iterateur COM
-        $itemsAModifier = @()
-        $allItems = $drafts.Items
-        for ($idx = $allItems.Count; $idx -ge 1; $idx--) {
-            $item = $null
-            try {
-                $item = $allItems.Item($idx)
-                if ($item.Class -ne 43) { continue }
-
-                $destinataires = @()
-                foreach ($recip in $item.Recipients) {
-                    try { $addr = $recip.Address.ToLower() } catch { try { $addr = $recip.AddressEntry.GetExchangeUser().PrimarySmtpAddress.ToLower() } catch { $addr = "" } }
-                    if ($addr) { $destinataires += $addr }
-                }
-
-                $doitAjouter = $false
-                foreach ($fourn in $Script:ListeNoDelivro) {
-                    $fournLower = $fourn.ToLower()
-                    foreach ($dest in $destinataires) {
-                        if ($dest -like "*$fournLower*") { $doitAjouter = $true; break }
-                    }
-                    if ($doitAjouter) { break }
-                }
-
-                $dejaCategorie = ($item.Categories -split ',\s*') -contains $nomCategorie
-
-                if ($doitAjouter -and -not $dejaCategorie) {
-                    if ($item.Categories -and $item.Categories.Trim() -ne "") {
-                        $item.Categories = $item.Categories + ", $nomCategorie"
-                    } else {
-                        $item.Categories = $nomCategorie
-                    }
-                    $item.Save()
-                    Write-Log "INFO  Brouillon categorise '$nomCategorie' pour: $($item.Subject)"
-                } elseif (-not $doitAjouter -and $dejaCategorie) {
-                    $cats = ($item.Categories -split ',\s*') | Where-Object { $_ -ne $nomCategorie }
-                    $item.Categories = ($cats -join ', ')
-                    $item.Save()
-                    Write-Log "INFO  Brouillon categorie '$nomCategorie' retiree pour: $($item.Subject)"
-                }
-            } catch {
-                # skip item
-            } finally {
-                if ($item) { try { [System.Runtime.InteropServices.Marshal]::ReleaseComObject($item) | Out-Null } catch {} }
-            }
-        }
-    } catch {
-        Write-Log "WARN  Erreur verification brouillons Delivro : $($_.Exception.Message)"
-    } finally {
-        if ($drafts) { try { [System.Runtime.InteropServices.Marshal]::ReleaseComObject($drafts) | Out-Null } catch {} }
-        if ($ns)     { try { [System.Runtime.InteropServices.Marshal]::ReleaseComObject($ns) | Out-Null } catch {} }
-    }
-}
 
 $DerniereePurgeLogs = Get-Date "2000-01-01"
 
@@ -1629,6 +1534,158 @@ function Get-OutlookInstance {
         return $Script:OutlookGeneral
     } catch { return $null }
 }
+
+# ── Notes de livraison (U_GRO_NoteLiv) ─────────────────────────────────────
+# Detecte des mots-cles (transporteurs) dans le corps des bons de commande
+# envoyes aux fournisseurs, et les ecrit dans le champ U_GRO_NoteLiv de
+# l'en-tete du PO dans SAP. La liste de mots-cles est modifiable depuis le
+# dashboard (Firebase : gromec_vba/parametres/mots_cles_livraison).
+$Script:MotsClesLivraison    = @()
+$Script:DernierCheckNoteLiv  = [datetime]::MinValue
+$Script:NoteLivTraitees      = [System.Collections.Generic.HashSet[string]]::new()
+$Script:NoteLivChargee       = $false
+$Script:JoursNoteLiv         = 7
+$FichierNoteLivTraitees      = Join-Path (Split-Path $PSCommandPath) "notes_livraison_traitees.txt"
+
+function Sync-MotsClesLivraison {
+    try {
+        $rep = Invoke-Firebase -Uri "$FirebaseUrl/gromec_vba/parametres/mots_cles_livraison.json" -Method Get -TimeoutSec 5
+        $liste = @()
+        if ($null -ne $rep -and $rep -ne "null") {
+            foreach ($prop in $rep.PSObject.Properties) {
+                $val = $prop.Value
+                if ($val -is [PSCustomObject] -and $val.mot) { $liste += [string]$val.mot }
+                elseif ($val -is [string]) { $liste += $val }
+            }
+        }
+        $Script:MotsClesLivraison = @($liste | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ -ne '' })
+    } catch {}
+}
+
+# Minuscules + accents retires, pour comparer "Delivro", "DELIVRO" et "delivro".
+function ConvertTo-TexteNormalise {
+    param([string]$Texte)
+    if ([string]::IsNullOrEmpty($Texte)) { return '' }
+    $sb = New-Object System.Text.StringBuilder
+    foreach ($c in $Texte.Normalize([System.Text.NormalizationForm]::FormD).ToCharArray()) {
+        if ([System.Globalization.CharUnicodeInfo]::GetUnicodeCategory($c) -ne [System.Globalization.UnicodeCategory]::NonSpacingMark) {
+            [void]$sb.Append($c)
+        }
+    }
+    return $sb.ToString().ToLowerInvariant()
+}
+
+function Import-NoteLivTraitees {
+    if ($Script:NoteLivChargee) { return }
+    $Script:NoteLivChargee = $true
+    try {
+        if (Test-Path $FichierNoteLivTraitees) {
+            foreach ($l in [System.IO.File]::ReadAllLines($FichierNoteLivTraitees)) {
+                $t = $l.Trim()
+                if ($t -ne '') { $null = $Script:NoteLivTraitees.Add($t) }
+            }
+        }
+    } catch {}
+}
+
+function Add-NoteLivTraitee {
+    param([string]$DocNum)
+    if (-not $Script:NoteLivTraitees.Add($DocNum)) { return }
+    try { [System.IO.File]::AppendAllText($FichierNoteLivTraitees, "$DocNum`r`n") } catch {}
+}
+
+# Parcourt les Elements envoyes et retourne les BC dont le corps contient au
+# moins un mot-cle. Ne retient que le PREMIER courriel d'une chaine : le sujet
+# doit commencer par "Commande fournisseur -" ou "Purchase order -", donc sans
+# prefixe RE: / TR: / FW:.
+function Get-BonsCommandeEnvoyesAvecMotsCles {
+    param([object]$Outlook, [int]$Jours = 7)
+    $resultats = @()
+    if (-not $Outlook) { return $resultats }
+    if ($Script:MotsClesLivraison.Count -eq 0) { return $resultats }
+
+    $ns = $null; $sent = $null
+    try {
+        $ns   = $Outlook.GetNamespace("MAPI")
+        $sent = $ns.GetDefaultFolder(5)   # olFolderSentMail
+        $filtre = (Get-Date).AddDays(-$Jours).ToString("MM/dd/yyyy")
+        $items = $sent.Items
+        $items.Sort("[SentOn]", $true)
+        $items = $items.Restrict("[SentOn] >= '$filtre'")
+
+        $rxSujet  = [regex]'^\s*(?:commande fournisseur|purchase order)\s*[-–—]'
+        $rxDocNum = [regex]'\b9\d{6}\b'   # DocNum SAP : 9 suivi de 6 chiffres (ex. 9006060)
+
+        $item = $items.GetFirst()
+        while ($null -ne $item) {
+            try {
+                if ($item.Class -eq 43) {
+                    $sujet = ''
+                    try { $sujet = [string]$item.Subject } catch {}
+                    if ($rxSujet.IsMatch((ConvertTo-TexteNormalise $sujet))) {
+                        $m = $rxDocNum.Match($sujet)
+                        if ($m.Success -and -not $Script:NoteLivTraitees.Contains($m.Value)) {
+                            $docNum = $m.Value
+                            $corps = ''
+                            try { $corps = [string]$item.Body } catch {}
+                            $corpsNorm = ConvertTo-TexteNormalise $corps
+                            $trouves = @()
+                            foreach ($mot in $Script:MotsClesLivraison) {
+                                $motNorm = ConvertTo-TexteNormalise $mot
+                                if ($motNorm -eq '') { continue }
+                                $rxMot = [regex]('(?<![\p{L}\d])' + [regex]::Escape($motNorm) + '(?![\p{L}\d])')
+                                if ($rxMot.IsMatch($corpsNorm) -and ($trouves -notcontains $mot)) { $trouves += $mot }
+                            }
+                            if ($trouves.Count -gt 0) {
+                                $resultats += @{ DocNum = $docNum; Note = ($trouves -join ', ') }
+                            } else {
+                                # Aucun mot-cle : rien a ecrire, on ne rescanne plus ce BC.
+                                Add-NoteLivTraitee $docNum
+                            }
+                        }
+                    }
+                }
+            } catch {
+                # courriel illisible -- on passe au suivant
+            }
+            $item = $items.GetNext()
+        }
+    } catch {
+        Write-Log "WARN  Erreur scan des envoyes pour NoteLiv : $($_.Exception.Message)"
+    } finally {
+        Clear-ComObjet $sent
+        Clear-ComObjet $ns
+    }
+    return $resultats
+}
+
+# Ecrit la note dans U_GRO_NoteLiv (en-tete du PO). N'ecrase jamais une
+# valeur existante. Retourne $true si une ecriture a eu lieu.
+function Set-NoteLivraison {
+    param($Company, [string]$DocNum, [string]$Note)
+    [int]$docEntry = Get-DocEntryFromDocNum -Company $Company -DocNum $DocNum
+    $oPO = $Company.GetBusinessObject($BO_PurchaseOrders)
+    try {
+        if (-not $oPO.GetByKey($docEntry)) {
+            throw "Impossible de charger PO DocEntry $docEntry : $($Company.GetLastErrorDescription())"
+        }
+        $champ = $oPO.UserFields.Fields.Item("U_GRO_NoteLiv")
+        $actuel = ''
+        try { $actuel = [string]$champ.Value } catch {}
+        if ($actuel.Trim() -ne '') {
+            Write-Log "INFO  NoteLiv deja remplie pour PO $DocNum ('$actuel') -- laissee telle quelle" -BC $DocNum
+            return $false
+        }
+        $champ.Value = $Note
+        $ret = $oPO.Update()
+        if ($ret -ne 0) { throw "Erreur Update NoteLiv : $($Company.GetLastErrorDescription())" }
+        Write-Log "INFO  NoteLiv ecrite pour PO $DocNum : $Note" -BC $DocNum
+        return $true
+    } finally {
+        Clear-ComObjet $oPO
+    }
+}
+
 
 function Sync-ConversationsTraitees {
     if (((Get-Date) - $Script:DernierChargementConvTraitees).TotalSeconds -lt 60) { return }
@@ -1896,22 +1953,44 @@ while ($true) {
         catch { Write-Log "ERREUR Invoke-EnvoiRelancesAutomatiques : $($_.Exception.Message)" }
     }
 
-    # Verifier les brouillons Outlook pour ajouter "NE PAS UTILISER DELIVRO" (toutes les 60s)
-    if (((Get-Date) - $Script:DernierCheckBrouillons).TotalSeconds -ge 60) {
-        Sync-ListeNoDelivro
-        $outlookBrouillon = Get-OutlookInstance
-        if ($outlookBrouillon) {
-            Invoke-VerifierBrouillonsDelivro -Outlook $outlookBrouillon
-        }
-        $Script:DernierCheckBrouillons = Get-Date
-    }
-
     # Scanner les courriels non traites dans la boite de reception (toutes les 120s)
     if (((Get-Date) - $Script:DernierScanInbox).TotalSeconds -ge 120) {
         $outlookScan = Get-OutlookInstance
         if ($outlookScan) { Invoke-ScanCourrielsManques -Outlook $outlookScan }
         $Script:DernierScanInbox = Get-Date
     }
+
+    # Notes de livraison : mots-cles (transporteurs) dans les BC envoyes (toutes les 180s)
+    if (((Get-Date) - $Script:DernierCheckNoteLiv).TotalSeconds -ge 180) {
+        $Script:DernierCheckNoteLiv = Get-Date
+        try {
+            Import-NoteLivTraitees
+            Sync-MotsClesLivraison
+            if ($Script:MotsClesLivraison.Count -gt 0) {
+                $outlookNoteLiv = Get-OutlookInstance
+                $bcAvecMotsCles = @(Get-BonsCommandeEnvoyesAvecMotsCles -Outlook $outlookNoteLiv -Jours $Script:JoursNoteLiv)
+                if ($bcAvecMotsCles.Count -gt 0) {
+                    $companyNoteLiv = $null
+                    try {
+                        $companyNoteLiv = Connect-SAP
+                        foreach ($bc in $bcAvecMotsCles) {
+                            try {
+                                $null = Set-NoteLivraison -Company $companyNoteLiv -DocNum $bc.DocNum -Note $bc.Note
+                                Add-NoteLivTraitee $bc.DocNum
+                            } catch {
+                                Write-Log "WARN  NoteLiv PO $($bc.DocNum) : $($_.Exception.Message)" -BC $bc.DocNum
+                            }
+                        }
+                    } finally {
+                        Disconnect-SAP -Company $companyNoteLiv
+                    }
+                }
+            }
+        } catch {
+            Write-Log "WARN  Erreur detection notes de livraison : $($_.Exception.Message)"
+        }
+    }
+
 
     # Verifier reclassifications manuelles (VBA Outlook) -- liste pour supporter plusieurs en meme temps
     try {
