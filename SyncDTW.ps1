@@ -1611,7 +1611,7 @@ function Get-BonsCommandeEnvoyesAvecMotsCles {
         $items = $items.Restrict("[SentOn] >= '$filtre'")
 
         $rxSujet  = [regex]'^\s*(?:commande fournisseur|purchase order)\s*[-–—]'
-        $rxDocNum = [regex]'\b90\d{5}\b'
+        $rxDocNum = [regex]'\b9\d{6}\b'   # DocNum SAP : 9 suivi de 6 chiffres (ex. 9006060)
 
         $item = $items.GetFirst()
         while ($null -ne $item) {
