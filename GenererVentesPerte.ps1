@@ -672,7 +672,7 @@ Private Sub LancerAnalyse(ws As Worksheet, parArticle As Boolean, Optional silen
 
     ' 4) Prix speciaux par quantite (SPP2, periode non expiree)
     sql = "SELECT" & selItem & ", x.""CardCode"", c.""CardName"", d.""ListNum"", l.""ListName"", d.""FromDate"", d.""ToDate""," & _
-          " x.""LINENUM"", x.""Amount"" AS ""Qte"", d.""Currency"" AS ""Devise"", x.""Price"" AS ""Prix""" & _
+          " x.""SPP1LNum"" AS ""LINENUM"", x.""Amount"" AS ""Qte"", d.""Currency"" AS ""Devise"", x.""Price"" AS ""Prix""" & _
           " FROM ""SPP2"" x" & _
           " JOIN ""SPP1"" d ON d.""ItemCode"" = x.""ItemCode"" AND d.""CardCode"" = x.""CardCode"" AND d.""LINENUM"" = x.""SPP1LNum""" & _
           joinItem & _
@@ -1565,7 +1565,7 @@ Private Sub AppliquerModifs(ws As Worksheet, avecCascade As Boolean)
     Dim erreurs As String, ignores As Long, resumeTxt As String
     ReDim ops(1 To 8, 1 To lastRow)   ' 7 = % profit voulu (si facteur a calculer avec le prix de base SAP), 8 = cout retenu
     Dim spOps() As Variant, nbSp As Long, spSrc As String
-    ReDim spOps(1 To 5, 1 To lastRow)  ' 1=article, 2=client, 3=table (OSPP/SPP1/SPP2), 4=LINENUM, 5=nouveau prix
+    ReDim spOps(1 To 6, 1 To lastRow)  ' 1=article, 2=client, 3=table (OSPP/SPP1/SPP2), 4=LINENUM/SPP1LNum, 5=nouveau prix, 6=Amount(SPP2)
 
     ' Verifier que les lignes n'ont pas ete deplacees (tri) par rapport aux originaux caches
     For r = ROW_HDR + 1 To lastRow
@@ -1602,6 +1602,7 @@ Private Sub AppliquerModifs(ws As Worksheet, avecCascade As Boolean)
                         End Select
                         spOps(4, nbSp) = ws.Cells(r, COL_SPLN).Value
                         spOps(5, nbSp) = CDbl(pv)
+                        If spOps(3, nbSp) = "SPP2" Then spOps(6, nbSp) = ws.Cells(r, 17).Value
                         If nbSp <= 25 Then resumeTxt = resumeTxt & vbCrLf & spOps(1, nbSp) & "  " & spSrc & _
                             " " & spOps(2, nbSp) & " -> " & Format(CDbl(pv), "0.00")
                     End If
@@ -1769,11 +1770,16 @@ LigneSuivante:
         On Error Resume Next
         ' Sauver ancien prix
         spW = " WHERE ""ItemCode"" = '" & Replace(spArt, "'", "''") & "' AND ""CardCode"" = '" & Replace(spCli, "'", "''") & "'"
-        If spTable <> "OSPP" Then spW = spW & " AND ""LINENUM"" = " & CLng(spLn)
+        If spTable = "SPP1" Then
+            spW = spW & " AND ""LINENUM"" = " & CLng(spLn)
+        ElseIf spTable = "SPP2" Then
+            spW = spW & " AND ""SPP1LNum"" = " & CLng(spLn) & " AND ""Amount"" = " & Trim(Str(CDbl(spOps(6, k))))
+        End If
         Set rsU = RunQuery(co, "SELECT ""Price"" FROM """ & spTable & """" & spW)
         If RC(rsU) > 0 Then
             fU.WriteLine "SP:" & spTable & vbTab & spArt & vbTab & spCli & vbTab & _
-                IIf(IsNumeric(spLn) And Trim(CStr(spLn)) <> "", CLng(spLn), "") & vbTab & "" & vbTab & Trim(Str(Num(GF(rsU, "Price"))))
+                IIf(IsNumeric(spLn) And Trim(CStr(spLn)) <> "", CLng(spLn), "") & vbTab & _
+                IIf(spTable = "SPP2", Trim(Str(CDbl(spOps(6, k)))), "") & vbTab & Trim(Str(Num(GF(rsU, "Price"))))
         End If
         ' Modifier le prix
         Set rsU = co.GetBusinessObject(300)
@@ -1951,7 +1957,8 @@ Public Sub AnnulerDerniereModif()
             ' Prix special : SP:TABLE \t article \t client \t linenum \t (vide) \t prix
             spTbl = Mid(c(0), 4)
             spW = " WHERE ""ItemCode"" = '" & Replace(c(1), "'", "''") & "' AND ""CardCode"" = '" & Replace(c(2), "'", "''") & "'"
-            If spTbl <> "OSPP" And c(3) <> "" Then spW = spW & " AND ""LINENUM"" = " & CLng(Val(c(3)))
+            If spTbl = "SPP1" And c(3) <> "" Then spW = spW & " AND ""LINENUM"" = " & CLng(Val(c(3)))
+            If spTbl = "SPP2" And c(3) <> "" Then spW = spW & " AND ""SPP1LNum"" = " & CLng(Val(c(3))) & " AND ""Amount"" = " & Trim(Str(Val(c(4))))
             RunQuery co, "UPDATE """ & spTbl & """ SET ""Price"" = " & Trim(Str(Val(c(5)))) & spW
             If Err.Number <> 0 Then
                 ko = ko & vbCrLf & c(1) & " " & spTbl & " " & c(2) & ": " & Err.Description
