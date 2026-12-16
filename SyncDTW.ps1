@@ -1517,6 +1517,9 @@ $Script:ConversationsTraitees = [System.Collections.Generic.HashSet[string]]::ne
 $Script:DernierChargementConvTraitees = [datetime]::MinValue
 $Script:ProcessVC = $null
 $Script:HeureDemarrageSyncDTW = Get-Date
+# Rattrapage : courriels deja tentes pendant le lot en cours. Evite de
+# boucler indefiniment sur un courriel qui echoue sans etre marque.
+$Script:RattrapageDejaTentes = [System.Collections.Generic.HashSet[string]]::new()
 $Script:OutlookGeneral = $null
 $FichierConvTraitees = Join-Path (Split-Path $PSCommandPath) "conversations_traitees.csv"
 
@@ -1775,6 +1778,130 @@ function Invoke-ScanCourrielsManques {
     }
 }
 
+function Get-CourrielsRattrapage {
+    # Retourne les courriels non traites entre deux dates, du plus ancien au
+    # plus recent. Memes filtres que Invoke-ScanCourrielsManques, mais sans
+    # le plafond de 72h : c'est l'utilisateur qui choisit la plage.
+    param($Outlook, [datetime]$DateDebut, [datetime]$DateFin)
+    $resultats = @()
+    $ns = $null; $inbox = $null; $items = $null
+    try {
+        $ns = $Outlook.GetNamespace("MAPI")
+        $inbox = $ns.GetDefaultFolder(6)  # olFolderInbox
+        $items = $inbox.Items
+        $items.Sort("[ReceivedTime]", $false)   # du plus ancien au plus recent
+        for ($idx = 1; $idx -le $items.Count; $idx++) {
+            $item = $null
+            try {
+                $item = $items.Item($idx)
+                if ($item.Class -ne 43) { continue }
+                if ($item.ReceivedTime -lt $DateDebut) { continue }
+                if ($item.ReceivedTime -gt $DateFin) { break }
+
+                $cats = $item.Categories
+                if ($cats -like "*Confirmation OK*" -or $cats -like "*Confirmation - Ecart*" -or
+                    $cats -like "*Non-confirmation*" -or $cats -like "*Exclu*") { continue }
+                if (-not $item.UnRead) { continue }
+                if ($Script:ConversationsTraitees.Contains($item.ConversationID)) { continue }
+                if ($item.Attachments.Count -eq 0 -and
+                    $item.Subject -notmatch '(?i)(confirmation|order.?ack|sales.?order|accus.+r.+ception)') { continue }
+
+                $resultats += [PSCustomObject]@{
+                    EntryID = $item.EntryID
+                    StoreID = $item.Parent.StoreID
+                    Sujet   = $item.Subject
+                    Recu    = $item.ReceivedTime
+                }
+            } catch {
+            } finally {
+                if ($item) { try { [System.Runtime.InteropServices.Marshal]::ReleaseComObject($item) | Out-Null } catch {} }
+            }
+        }
+    } catch {
+        Write-Log "WARN  Rattrapage : lecture inbox impossible : $($_.Exception.Message)"
+    } finally {
+        if ($items) { try { [System.Runtime.InteropServices.Marshal]::ReleaseComObject($items) | Out-Null } catch {} }
+        if ($inbox) { try { [System.Runtime.InteropServices.Marshal]::ReleaseComObject($inbox) | Out-Null } catch {} }
+        if ($ns)    { try { [System.Runtime.InteropServices.Marshal]::ReleaseComObject($ns) | Out-Null } catch {} }
+    }
+    return $resultats
+}
+
+function Invoke-Rattrapage {
+    # Traite un lot de courriels en retard, demande depuis le dashboard.
+    # Volontairement place AVANT la garde de pause : c'est une action
+    # manuelle explicite, comme la reclassification (-Force), et au retour
+    # de vacances le programme est souvent encore en pause automatique.
+    # Un seul courriel a la fois, comme le scan normal.
+    $noeud = "$FirebaseUrl/gromec_vba/rattrapage.json"
+    try {
+        $r = Invoke-Firebase -Uri $noeud -Method Get -TimeoutSec 10
+        if ($null -eq $r -or $r -eq "null" -or -not $r.statut) { return }
+
+        if ($r.statut -eq 'annule') {
+            $Script:RattrapageDejaTentes.Clear()
+            Invoke-Firebase -Uri $noeud -Method Patch -ContentType "application/json" `
+                -Body '{"statut":"termine"}' -TimeoutSec 10 | Out-Null
+            Write-Log "INFO  Rattrapage annule par l'utilisateur."
+            return
+        }
+
+        if ($r.statut -ne 'en_attente' -and $r.statut -ne 'en_cours') { return }
+        if ($null -ne $Script:ProcessVC -and -not $Script:ProcessVC.HasExited) { return }
+
+        $dateDebut = [datetime]::MinValue; $dateFin = [datetime]::MaxValue
+        try { $dateDebut = [datetime]::Parse($r.date_debut) } catch {}
+        try { $dateFin = ([datetime]::Parse($r.date_fin)).AddDays(1).AddSeconds(-1) } catch {}
+
+        $outlook = Get-OutlookInstance
+        if ($null -eq $outlook) { return }
+        Sync-ConversationsTraitees
+
+        if ($r.statut -eq 'en_attente') {
+            $Script:RattrapageDejaTentes.Clear()
+            $lot = @(Get-CourrielsRattrapage $outlook $dateDebut $dateFin)
+            Write-Log "INFO  Rattrapage demarre : $($lot.Count) courriel(s) entre $($r.date_debut) et $($r.date_fin)."
+            Invoke-Firebase -Uri $noeud -Method Patch -ContentType "application/json" `
+                -Body (@{ statut = 'en_cours'; total = $lot.Count; traites = 0 } | ConvertTo-Json -Compress) -TimeoutSec 10 | Out-Null
+            if ($lot.Count -eq 0) {
+                Invoke-Firebase -Uri $noeud -Method Patch -ContentType "application/json" `
+                    -Body '{"statut":"termine","courant":"Aucun courriel a traiter"}' -TimeoutSec 10 | Out-Null
+            }
+            return
+        }
+
+        # statut 'en_cours' : relire la plage et prendre le premier courriel
+        # encore eligible. Les courriels traites sortent d'eux-memes du lot
+        # (categorie posee, marques lus), donc le rattrapage reprend tout seul
+        # apres un redemarrage de SyncDTW.
+        $restants = @(Get-CourrielsRattrapage $outlook $dateDebut $dateFin |
+            Where-Object { -not $Script:RattrapageDejaTentes.Contains($_.EntryID) })
+
+        if ($restants.Count -eq 0) {
+            $traites = if ($r.traites) { [int]$r.traites } else { 0 }
+            Write-Log "INFO  Rattrapage termine : $traites courriel(s) traite(s)."
+            Invoke-Firebase -Uri $noeud -Method Patch -ContentType "application/json" `
+                -Body (@{ statut = 'termine'; courant = '' } | ConvertTo-Json -Compress) -TimeoutSec 10 | Out-Null
+            $Script:RattrapageDejaTentes.Clear()
+            return
+        }
+
+        $suivant = $restants[0]
+        $null = $Script:RattrapageDejaTentes.Add($suivant.EntryID)
+        $scriptPath = Join-Path (Split-Path $PSCommandPath) "VerifierConfirmation.ps1"
+        Write-Log "INFO  Rattrapage : traitement de '$($suivant.Sujet)' (recu $($suivant.Recu))."
+        $Script:ProcessVC = Start-Process powershell -ArgumentList `
+            "-ExecutionPolicy Bypass -WindowStyle Hidden -File `"$scriptPath`" -EntryID `"$($suivant.EntryID)`" -StoreID `"$($suivant.StoreID)`" -Force" `
+            -WindowStyle Hidden -PassThru
+
+        $traites = if ($r.traites) { [int]$r.traites } else { 0 }
+        Invoke-Firebase -Uri $noeud -Method Patch -ContentType "application/json" `
+            -Body (@{ traites = $traites + 1; restants = $restants.Count; courant = [string]$suivant.Sujet } | ConvertTo-Json -Compress) -TimeoutSec 10 | Out-Null
+    } catch {
+        Write-Log "WARN  Rattrapage : $($_.Exception.Message)"
+    }
+}
+
 $Script:ProgrammeActif = $true
 $Script:DernierCheckActif = [datetime]::MinValue
 
@@ -1801,6 +1928,11 @@ while ($true) {
         } catch {}
         $Script:DernierCheckActif = Get-Date
     }
+
+    # Rattrapage : traite avant la garde de pause, pour rester disponible au
+    # retour de vacances quand la reponse automatique Outlook a mis le
+    # programme en pause toute seule.
+    Invoke-Rattrapage
 
     if (-not $Script:ProgrammeActif) {
         Start-Sleep -Seconds $IntervalleSecondes

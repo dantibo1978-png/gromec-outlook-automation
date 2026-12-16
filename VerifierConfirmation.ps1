@@ -3845,6 +3845,11 @@ function Invoke-SyncDTW {
 $Script:AuditMode = $Audit.IsPresent
 if ($Script:AuditMode) { Write-Host "`n[AUDIT] Mode audit actif -- trace complete des decisions Claude en cours...`n" -ForegroundColor Yellow }
 
+# Mesure du temps de traitement d'un courriel. Sert a dimensionner un
+# rattrapage (voir le panneau Rattrapage du dashboard) : sans chiffre reel,
+# impossible d'estimer la duree d'un lot de courriels en attente.
+$Script:ChronoDebut = Get-Date
+
 try {
     $outlook = New-Object -ComObject Outlook.Application
     $namespace = $outlook.GetNamespace("MAPI")
@@ -3928,6 +3933,11 @@ try {
     Write-JournalEntry "" "ERREUR_FATALE" $_.Exception.Message
     if ($Script:AuditMode) { Write-Audit "ERREUR FATALE" $_.Exception.Message }
 } finally {
+    try {
+        $dureeSec = [Math]::Round(((Get-Date) - $Script:ChronoDebut).TotalSeconds, 1)
+        $sujetChrono = if ($mail) { $mail.Subject } else { "(courriel inconnu)" }
+        Write-Log "INFO  Duree traitement : ${dureeSec}s -- $sujetChrono"
+    } catch {}
     if ($Script:AuditMode) {
         $idAudit = if ($mail) { ($mail.SenderName -replace '[^a-zA-Z0-9]', '_') } else { "inconnu" }
         Save-AuditTrace $idAudit

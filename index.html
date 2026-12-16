@@ -1158,6 +1158,9 @@
       <div class="toggle-track"><div class="toggle-thumb"></div></div>
       <span class="toggle-label">Chargement…</span>
     </div>
+    <button class="btn-settings" id="btnRattrapage" title="Rattraper les courriels en retard" onclick="togglePanneauRattrapage()" style="margin-top:10px;">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>
+    </button>
     <button class="btn-settings" id="btnSettings" title="Paramètres" style="margin-top:10px;">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
     </button>
@@ -1175,6 +1178,26 @@
   <div class="stat-row" id="statRow"></div>
 </header>
 <div id="panneauDTW" class="panneau-dtw" style="display:none;max-width:1400px;margin:0 auto;"></div>
+
+<!-- Rattrapage : retraite les courriels en retard (ex: retour de vacances) -->
+<div id="panneauRattrapage" style="display:none;max-width:1400px;margin:0 auto 16px;background:var(--panel);border:1px solid var(--rule);border-radius:8px;padding:16px;">
+  <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
+    <strong style="font-family:'Space Grotesk',sans-serif;">Rattrapage des courriels en retard</strong>
+    <button onclick="togglePanneauRattrapage()" style="margin-left:auto;background:none;border:none;color:var(--muted);cursor:pointer;font-size:18px;">&times;</button>
+  </div>
+  <div style="color:var(--muted);font-size:13px;margin-bottom:12px;">
+    Le scan automatique ne remonte que 72&nbsp;h. Utilise ceci après une absence
+    prolongée pour retraiter les courriels non lus d'une période précise.
+    Un seul courriel est traité à la fois.
+  </div>
+  <div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;">
+    <label style="font-size:12px;color:var(--muted);">Du<br><input type="date" id="rattrapageDebut" style="background:var(--panel-2);border:1px solid var(--rule);color:var(--text);border-radius:6px;padding:6px 8px;"></label>
+    <label style="font-size:12px;color:var(--muted);">Au<br><input type="date" id="rattrapageFin" style="background:var(--panel-2);border:1px solid var(--rule);color:var(--text);border-radius:6px;padding:6px 8px;"></label>
+    <button id="btnRattrapageLancer" onclick="lancerRattrapage()" style="background:var(--accent);border:none;color:#0B1118;font-weight:600;border-radius:6px;padding:8px 14px;cursor:pointer;">Lancer</button>
+    <button id="btnRattrapageAnnuler" onclick="annulerRattrapage()" style="background:var(--ecart-bg);border:1px solid var(--ecart);color:var(--ecart);border-radius:6px;padding:8px 14px;cursor:pointer;display:none;">Arrêter</button>
+  </div>
+  <div id="rattrapageEtat" style="margin-top:12px;font-size:13px;color:var(--muted);"></div>
+</div>
 
 <div class="toolbar">
   <input type="text" class="search-box" id="searchBox" placeholder="Filtrer par fournisseur ou sujet…">
@@ -1467,8 +1490,8 @@ const FIREBASE_URL = "/api/firebase/";
 function fbFetch(path, opts) { return fetch(FIREBASE_URL + path, opts); }
 
 // Mis a jour manuellement a chaque push de code sur GitHub (pas les donnees)
-const DERNIERE_MAJ_CODE = "2026-12-16 13:20";
-const DERNIERE_MAJ_PR = "PR #316";
+const DERNIERE_MAJ_CODE = "2026-12-16 16:29";
+const DERNIERE_MAJ_PR = "PR #317";
 document.addEventListener('drop', e => e.preventDefault());
 document.addEventListener('DOMContentLoaded', () => {
   const majEl = document.getElementById('derniereMaj');
@@ -1737,6 +1760,91 @@ async function basculerProgramme(){
 function togglePanneauDTW(){
   const el = document.getElementById('panneauDTW');
   el.style.display = el.style.display === 'none' ? 'block' : 'none';
+}
+
+// ── Rattrapage des courriels en retard ───────────────────────────────────────
+
+function togglePanneauRattrapage(){
+  const el = document.getElementById('panneauRattrapage');
+  const ouvert = el.style.display !== 'none';
+  el.style.display = ouvert ? 'none' : 'block';
+  if (!ouvert) {
+    const fin = new Date();
+    const debut = new Date(Date.now() - 14*24*60*60*1000);
+    const iso = d => d.toISOString().slice(0,10);
+    const elFin = document.getElementById('rattrapageFin');
+    const elDebut = document.getElementById('rattrapageDebut');
+    if (!elFin.value) elFin.value = iso(fin);
+    if (!elDebut.value) elDebut.value = iso(debut);
+    rafraichirEtatRattrapage();
+  }
+}
+
+async function lancerRattrapage(){
+  const debut = document.getElementById('rattrapageDebut').value;
+  const fin = document.getElementById('rattrapageFin').value;
+  if (!debut || !fin) { logConsole('Rattrapage : choisir une date de début et de fin', 'warn'); return; }
+  if (debut > fin) { logConsole('Rattrapage : la date de début est après la date de fin', 'warn'); return; }
+  if (!confirm(`Retraiter les courriels non lus du ${debut} au ${fin} ?\n\nIls seront traités un à la fois, environ un toutes les 2 minutes.`)) return;
+  try {
+    await fbFetch('gromec_vba/rattrapage.json', {
+      method: 'PUT',
+      body: JSON.stringify({
+        statut: 'en_attente', date_debut: debut, date_fin: fin,
+        demande_le: new Date().toISOString(), traites: 0, total: 0, courant: ''
+      }),
+      headers: {'Content-Type':'application/json'}
+    });
+    logConsole(`Rattrapage demandé du ${debut} au ${fin}`, 'ok');
+    rafraichirEtatRattrapage();
+  } catch(e) {
+    logConsole('Erreur rattrapage : ' + e.message, 'erreur');
+  }
+}
+
+async function annulerRattrapage(){
+  if (!confirm("Arrêter le rattrapage ?\n\nLes courriels déjà traités le restent.")) return;
+  try {
+    await fbFetch('gromec_vba/rattrapage.json', {
+      method: 'PATCH',
+      body: JSON.stringify({ statut: 'annule' }),
+      headers: {'Content-Type':'application/json'}
+    });
+    logConsole('Rattrapage arrêté', 'warn');
+    rafraichirEtatRattrapage();
+  } catch(e) {
+    logConsole('Erreur arrêt rattrapage : ' + e.message, 'erreur');
+  }
+}
+
+async function rafraichirEtatRattrapage(){
+  const el = document.getElementById('rattrapageEtat');
+  const btnStop = document.getElementById('btnRattrapageAnnuler');
+  const btnGo = document.getElementById('btnRattrapageLancer');
+  if (!el) return;
+  try {
+    const rep = await fbFetch('gromec_vba/rattrapage.json');
+    const r = await rep.json();
+    if (!r || !r.statut) { el.textContent = ''; btnStop.style.display = 'none'; btnGo.disabled = false; return; }
+    const enCours = (r.statut === 'en_attente' || r.statut === 'en_cours');
+    btnStop.style.display = enCours ? 'inline-block' : 'none';
+    btnGo.disabled = enCours;
+    btnGo.style.opacity = enCours ? '0.5' : '1';
+    if (r.statut === 'en_attente') {
+      el.textContent = 'Demande envoyée, en attente de SyncDTW…';
+    } else if (r.statut === 'en_cours') {
+      const total = r.total || 0, traites = r.traites || 0;
+      const reste = (typeof r.restants === 'number') ? r.restants : Math.max(0, total - traites);
+      const minutes = Math.round(reste * 2);
+      el.textContent = `En cours — ${traites} traité(s) sur ${total}, ${reste} restant(s)`
+        + (minutes > 0 ? ` (environ ${minutes} min)` : '')
+        + (r.courant ? ` — en traitement : ${r.courant}` : '');
+    } else if (r.statut === 'termine') {
+      el.textContent = `Terminé — ${r.traites || 0} courriel(s) traité(s)` + (r.courant ? ` — ${r.courant}` : '');
+    }
+  } catch(e) {
+    el.textContent = 'État indisponible : ' + e.message;
+  }
 }
 
 async function annulerDemandeDTW(id){
@@ -2484,7 +2592,15 @@ async function verifierFilesAttente(){
     bar.style.display = '';
   }
 }
-function demarrerPollingQueues(){ setInterval(verifierFilesAttente, 15000); }
+function demarrerPollingQueues(){
+  setInterval(verifierFilesAttente, 15000);
+  // Etat du rattrapage : interroge seulement quand le panneau est ouvert,
+  // pour ne pas ajouter de trafic Firebase en permanence.
+  setInterval(() => {
+    const p = document.getElementById('panneauRattrapage');
+    if (p && p.style.display !== 'none') rafraichirEtatRattrapage();
+  }, 15000);
+}
 
 function togglePanel(which){
   var content = document.querySelector('.app-content');
@@ -2523,6 +2639,23 @@ function togglePanel(which){
 
 // ── LOG CONSOLE ──────────────────────────────────────────────────────────
 let logsData = {};
+
+// Journalise un message cote navigateur dans la console du dashboard.
+// Etait appele a plusieurs endroits (bascule du programme, annulation DTW,
+// rattrapage) sans avoir jamais ete defini : chaque appel levait une
+// ReferenceError, qui dans un bloc catch masquait l'erreur d'origine.
+// N'ecrit pas dans Firebase : ces messages sont locaux a l'affichage.
+function logConsole(msg, niveau){
+  try {
+    const ts = new Date().toLocaleString('sv-SE').replace('T', ' ').slice(0, 19);
+    logsData['local_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8)] = {
+      ts: ts, source: 'Dashboard', niveau: niveau || 'info', msg: String(msg)
+    };
+    if (typeof rendreLogs === 'function' && document.getElementById('logBody')) rendreLogs();
+  } catch(e) {
+    console.log('[dashboard]', msg);
+  }
+}
 let logPollTimer = null;
 
 function toggleLogPanel(){
@@ -2537,7 +2670,11 @@ function chargerLogs(){
   fbFetch('gromec_vba/logs.json?orderBy="$key"&limitToLast=50')
     .then(r => r.json())
     .then(json => {
-      logsData = json || {};
+      // Conserve les messages locaux (logConsole), qui ne sont pas dans
+      // Firebase et seraient sinon effaces a chaque rechargement.
+      const locaux = {};
+      for (const k in logsData) { if (k.startsWith('local_')) locaux[k] = logsData[k]; }
+      logsData = Object.assign({}, json || {}, locaux);
       rendreLogs();
     })
     .catch(() => {});
