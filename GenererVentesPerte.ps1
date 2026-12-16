@@ -352,6 +352,18 @@ Private Function GF(rs As Object, fn As String) As Variant
     On Error GoTo 0
 End Function
 
+Private Function FV(fld As Object) As Variant
+    If fld Is Nothing Then FV = "": Exit Function
+    FV = CallByName(fld, "Value", VbGet)
+End Function
+
+Private Function CacheField(flds As Object, fn As String) As Object
+    On Error Resume Next
+    Set CacheField = CallByName(flds, "Item", VbMethod, fn)
+    If Err.Number <> 0 Then Set CacheField = Nothing: Err.Clear
+    On Error GoTo 0
+End Function
+
 Private Function RC(rs As Object) As Long
     RC = CLng(CallByName(rs, "RecordCount", VbGet))
 End Function
@@ -489,34 +501,56 @@ Private Function AjouterResultats(co As Object, sql As String, src As String, ws
 
     Dim arr() As Variant: ReDim arr(1 To n, 1 To COL_SPLN)
     Dim r As Long, prix As Double, cout As Double, dern As Double, q As Variant
+    ' Cache des objets Field (1 appel COM par champ au lieu de 3)
+    Dim flds As Object: Set flds = CallByName(rs, "Fields", VbGet)
+    Dim fPrix As Object: Set fPrix = CacheField(flds, "Prix")
+    Dim fCout As Object: Set fCout = CacheField(flds, "Cout")
+    Dim fGrp As Object: Set fGrp = CacheField(flds, "GrpNam")
+    Dim fIC As Object: Set fIC = CacheField(flds, "ItemCode")
+    Dim fIN As Object: Set fIN = CacheField(flds, "ItemName")
+    Dim fLN As Object: Set fLN = CacheField(flds, "ListNum")
+    Dim fLA As Object: Set fLA = CacheField(flds, "LieA")
+    Dim fFac As Object: Set fFac = CacheField(flds, "Facteur")
+    Dim fPN As Object: Set fPN = CacheField(flds, "PrixNet")
+    Dim fLNm As Object: Set fLNm = CacheField(flds, "ListName")
+    Dim fCC As Object: Set fCC = CacheField(flds, "CardCode")
+    Dim fCN As Object: Set fCN = CacheField(flds, "CardName")
+    Dim fFD As Object: Set fFD = CacheField(flds, "FromDate")
+    Dim fTD As Object: Set fTD = CacheField(flds, "ToDate")
+    Dim fQte As Object: Set fQte = CacheField(flds, "Qte")
+    Dim fDev As Object: Set fDev = CacheField(flds, "Devise")
+    Dim fLINE As Object: Set fLINE = CacheField(flds, "LINENUM")
+    Dim fDA As Object: Set fDA = CacheField(flds, "DernAchat")
+    Dim fDAD As Object: Set fDAD = CacheField(flds, "DernAchatDate")
+    Dim fPF As Object: Set fPF = CacheField(flds, "PrixFourn")
+    Dim fPB As Object: Set fPB = CacheField(flds, "PrixBase")
     For r = 1 To n
-        prix = Num(GF(rs, "Prix"))
-        cout = Num(GF(rs, "Cout"))
+        prix = Num(FV(fPrix))
+        cout = Num(FV(fCout))
         arr(r, 1) = src
-        arr(r, 2) = Txt(GF(rs, "GrpNam"))
-        arr(r, 3) = Txt(GF(rs, "ItemCode"))
-        arr(r, 4) = Txt(GF(rs, "ItemName"))
-        arr(r, 5) = GF(rs, "ListNum")
-        arr(r, 6) = GF(rs, "LieA")
-        arr(r, 7) = GF(rs, "Facteur")
-        arr(r, 19) = Txt(GF(rs, "PrixNet"))
-        arr(r, 12) = Txt(GF(rs, "ListName"))
-        arr(r, 13) = Txt(GF(rs, "CardCode"))
-        arr(r, 14) = Txt(GF(rs, "CardName"))
-        arr(r, 15) = DateVal(GF(rs, "FromDate"))
-        arr(r, 16) = DateVal(GF(rs, "ToDate"))
-        q = GF(rs, "Qte")
+        arr(r, 2) = Txt(FV(fGrp))
+        arr(r, 3) = Txt(FV(fIC))
+        arr(r, 4) = Txt(FV(fIN))
+        arr(r, 5) = FV(fLN)
+        arr(r, 6) = FV(fLA)
+        arr(r, 7) = FV(fFac)
+        arr(r, 19) = Txt(FV(fPN))
+        arr(r, 12) = Txt(FV(fLNm))
+        arr(r, 13) = Txt(FV(fCC))
+        arr(r, 14) = Txt(FV(fCN))
+        arr(r, 15) = DateVal(FV(fFD))
+        arr(r, 16) = DateVal(FV(fTD))
+        q = FV(fQte)
         If IsNumeric(q) And Txt(q) <> "" Then arr(r, 17) = CDbl(q) Else arr(r, 17) = ""
-        arr(r, 18) = Txt(GF(rs, "Devise"))
+        arr(r, 18) = Txt(FV(fDev))
         arr(r, 9) = prix
-        q = GF(rs, "LINENUM")
+        q = FV(fLINE)
         If IsNumeric(q) And Txt(q) <> "" Then arr(r, COL_SPLN) = CLng(q) Else arr(r, COL_SPLN) = ""
-        ' Sources de cout brutes (traitees par FinaliserCouts)
         arr(r, COL_TMP) = cout
-        arr(r, COL_TMP + 1) = Num(GF(rs, "DernAchat"))
-        arr(r, COL_TMP + 2) = DateVal(GF(rs, "DernAchatDate"))
-        arr(r, COL_TMP + 3) = Num(GF(rs, "PrixFourn"))
-        q = GF(rs, "PrixBase")
+        arr(r, COL_TMP + 1) = Num(FV(fDA))
+        arr(r, COL_TMP + 2) = DateVal(FV(fDAD))
+        arr(r, COL_TMP + 3) = Num(FV(fPF))
+        q = FV(fPB)
         If IsNumeric(q) And Txt(q) <> "" Then arr(r, 8) = CDbl(q) Else arr(r, 8) = ""
         MN rs
         If r Mod 500 = 0 Then
@@ -948,8 +982,13 @@ Private Function FinaliserCouts(co As Object, ws As Worksheet, r1 As Long, r2 As
                 " FROM ""OITM"" i JOIN ""ITM1"" p ON p.""ItemCode"" = i.""ItemCode"" AND p.""PriceList"" = " & LISTE_FOURN & _
                 " WHERE i.""ItemCode"" IN (" & lot & ")")
             cnt = RC(rs)
+            If cnt > 0 Then
+                Dim fldsD As Object: Set fldsD = CallByName(rs, "Fields", VbGet)
+                Dim fdIC As Object: Set fdIC = CacheField(fldsD, "ItemCode")
+                Dim fdDF As Object: Set fdDF = CacheField(fldsD, "DF")
+            End If
             For j = 1 To cnt
-                d(CStr(GF(rs, "ItemCode"))) = DateVal(GF(rs, "DF"))
+                d(CStr(FV(fdIC))) = DateVal(FV(fdDF))
                 MN rs
             Next j
             ' Ventes des 12 derniers mois : factures - notes de credit (documents non annules)
@@ -967,8 +1006,13 @@ Private Function FinaliserCouts(co As Object, ws As Worksheet, r1 As Long, r2 As
                 Err.Clear
             Else
                 cnt = RC(rs)
+                If cnt > 0 Then
+                    Dim fldsV As Object: Set fldsV = CallByName(rs, "Fields", VbGet)
+                    Dim fvIC As Object: Set fvIC = CacheField(fldsV, "ItemCode")
+                    Dim fvQ As Object: Set fvQ = CacheField(fldsV, "Q")
+                End If
                 For j = 1 To cnt
-                    dv(CStr(GF(rs, "ItemCode"))) = Num(GF(rs, "Q"))
+                    dv(CStr(FV(fvIC))) = Num(FV(fvQ))
                     MN rs
                 Next j
             End If
