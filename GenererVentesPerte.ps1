@@ -163,6 +163,9 @@ try {
     $b10 = $wsArt.Buttons().Add($wsArt.Range("J1").Left + 740, 2, 200, 26)
     $b10.Text = "Copier structure d'un autre article"
     $b10.OnAction = "CopierStructure"
+    $b11 = $wsArt.Buttons().Add($wsArt.Range("J1").Left + 950, 2, 200, 26)
+    $b11.Text = "Copier structure vers d'autres"
+    $b11.OnAction = "CopierStructureVers"
     $b9 = $wsRes.Buttons().Add($wsRes.Range("J1").Left + 720, 2, 180, 26)
     $b9.Text = "Corriger prix incoherents"
     $b9.OnAction = "CorrigerIncoherentsVentesPerte"
@@ -1365,14 +1368,31 @@ Public Sub CopierStructure()
         "Vers: " & Replace(cibles, "'", ""), "Copier structure de prix"))
     If src = "" Then Exit Sub
     If InStr("," & Replace(cibles, "'", "") & ",", "," & src & ",") > 0 Then MsgBox "Le modele ne peut pas etre aussi une cible.", vbExclamation: Exit Sub
+    CopierProfitInterne ws, src, cibles, "Copier structure de prix"
+End Sub
 
+Public Sub CopierStructureVers()
+    Dim ws As Worksheet: Set ws = ThisWorkbook.Sheets("Recherche article")
+    Dim b2 As String: b2 = Trim(CStr(ws.Range("B2").Value))
+    If b2 = "" Then MsgBox "Entrer l'article source en B2.", vbExclamation: Exit Sub
+    If InStr(b2, ",") > 0 Or InStr(b2, ";") > 0 Then MsgBox "Un seul article source en B2.", vbExclamation: Exit Sub
+    Dim saisie As String: saisie = Trim(InputBox("Copier la structure de " & b2 & " VERS quels articles?" & vbCrLf & _
+        "(separer par virgule)", "Copier structure vers"))
+    If saisie = "" Then Exit Sub
+    Dim cibles As String: cibles = ArticlesSaisis(saisie)
+    If cibles = "" Then Exit Sub
+    If InStr("," & Replace(cibles, "'", "") & ",", "," & b2 & ",") > 0 Then MsgBox "La source ne peut pas etre aussi une cible.", vbExclamation: Exit Sub
+    CopierProfitInterne ws, b2, cibles, "Copier structure vers"
+End Sub
+
+Private Sub CopierProfitInterne(ws As Worksheet, src As String, cibles As String, titre As String)
     Application.StatusBar = "Connexion SAP..."
     Dim co As Object: Set co = ConnectSAP()
     If co Is Nothing Then Application.StatusBar = False: Exit Sub
-    On Error GoTo ErrCS
+    On Error GoTo ErrCPI
 
     Dim coutM As Double, srcM As String: coutM = CoutRetenuArticle(co, src, srcM)
-    If coutM <= 0 Then MsgBox "Cout retenu du modele " & src & " introuvable.", vbExclamation: GoTo FinCS
+    If coutM <= 0 Then MsgBox "Cout retenu du modele " & src & " introuvable.", vbExclamation: GoTo FinCPI
 
     ' Listes du modele (hors listes protegees)
     Dim rs As Object, n As Long, i As Long, j As Long, k As Long
@@ -1380,7 +1400,7 @@ Public Sub CopierStructure()
         " WHERE ""ItemCode"" = '" & Replace(src, "'", "''") & "' AND ""Price"" > 0" & _
         " AND ""PriceList"" NOT IN (" & LISTES_PROTEGEES & ")")
     n = RC(rs)
-    If n = 0 Then MsgBox "Article modele " & src & " introuvable ou sans prix.", vbExclamation: GoTo FinCS
+    If n = 0 Then MsgBox "Article modele " & src & " introuvable ou sans prix.", vbExclamation: GoTo FinCPI
     Dim L() As Long, Bs() As Long, Pct() As Double, net() As Boolean, fait() As Boolean
     ReDim L(1 To n): ReDim Bs(1 To n): ReDim Pct(1 To n): ReDim net(1 To n): ReDim fait(1 To n)
     For i = 1 To n
@@ -1428,7 +1448,7 @@ Public Sub CopierStructure()
     If MsgBox("Copier les % de profit de " & src & " (cout retenu " & Format(coutM, "0.00") & ", " & srcM & ")" & vbCrLf & _
               resumeTxt & vbCrLf & vbCrLf & n & " liste(s):" & ex & vbCrLf & vbCrLf & _
               "Listes " & LISTES_PROTEGEES & ": jamais modifiees." & vbCrLf & vbCrLf & "CONFIRMER?", _
-              vbYesNo + vbQuestion, "Copier structure de prix") <> vbYes Then GoTo FinCS
+              vbYesNo + vbQuestion, titre) <> vbYes Then GoTo FinCPI
 
     Dim fso As Object, fU As Object
     Set fso = CreateObject("Scripting.FileSystemObject")
@@ -1484,7 +1504,7 @@ Public Sub CopierStructure()
                             prixL(CStr(L(i))) = prixC
                         End If
                     End If
-                    On Error GoTo ErrCS
+                    On Error GoTo ErrCPI
                 End If
             Next k
             ' Listes de la cible liees aux listes copiees (hors copie) : recalcul du prix
@@ -1492,7 +1512,7 @@ Public Sub CopierStructure()
                 On Error Resume Next
                 nCasc = nCasc + Cascade(co, fU, CStr(c), L(ordre(k)))
                 Err.Clear
-                On Error GoTo ErrCS
+                On Error GoTo ErrCPI
             Next k
             WriteLog "COPIE % PROFIT " & src & " -> " & c & " (" & nO & " listes, cout cible " & coutC(j) & ")"
         End If
@@ -1500,11 +1520,11 @@ Public Sub CopierStructure()
     fU.Close
 
     MsgBox ok & " prix copies (meme % de profit que " & src & ")." & IIf(ko <> "", vbCrLf & vbCrLf & "Erreurs:" & ko, "") & vbCrLf & vbCrLf & _
-        "Bouton 'Annuler derniere modif' pour revenir en arriere.", IIf(ko = "", vbInformation, vbExclamation), "Copier structure de prix"
-    GoTo FinCS
-ErrCS:
+        "Bouton 'Annuler derniere modif' pour revenir en arriere.", IIf(ko = "", vbInformation, vbExclamation), titre
+    GoTo FinCPI
+ErrCPI:
     MsgBox "Erreur: " & Err.Description, vbCritical
-FinCS:
+FinCPI:
     On Error Resume Next
     Set co = Nothing
     Application.StatusBar = False
