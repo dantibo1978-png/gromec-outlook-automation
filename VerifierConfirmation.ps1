@@ -935,8 +935,58 @@ function Get-TousNumerosBC {
     return $resultats
 }
 
+# Fournisseurs dont les PDF collent parfois plusieurs accuses de reception
+# bout a bout, chacun pour un bon de commande Gromec different.
+$Script:FournisseursPdfMultiBC = @("aalberts-ips.com")
+
+function Test-FournisseurPdfMultiBC {
+    param([string]$AdresseExpediteur)
+    if ([string]::IsNullOrWhiteSpace($AdresseExpediteur)) { return $false }
+    foreach ($dom in $Script:FournisseursPdfMultiBC) {
+        if ($AdresseExpediteur -like "*$dom*") { return $true }
+    }
+    return $false
+}
+
+function Get-NumerosBCDansPDF {
+    # Retourne la liste des bons de commande Gromec presents dans le PDF.
+    # Sert uniquement a detecter les PDF multi-BC : si 0 ou 1 numero est
+    # trouve, l'appelant garde le traitement normal a un seul BC.
+    param([string]$CheminPDF)
+    try {
+        $b64 = ConvertTo-Base64File $CheminPDF
+        if ([string]::IsNullOrEmpty($b64)) { return @() }
+        $prompt = @"
+Ce document peut contenir PLUSIEURS accuses de reception distincts, chacun
+pour un bon de commande Gromec different (le numero de commande du CLIENT,
+format 90XXXXX, aussi etiquete "P.O. NUMBER", "Customer Order No", "Votre
+commande"). N'inclus PAS les numeros de commande internes du fournisseur.
+
+Enumere les numeros de bon de commande Gromec distincts presents, un par
+ligne, sans rien d'autre. Si tu n'en trouves aucun, ecris AUCUN.
+"@
+        $reponse = Invoke-ClaudeDocument $b64 $prompt
+        if ($reponse -like "ERREUR:*") {
+            Write-Log "WARN  Detection multi-BC : $reponse"
+            return @()
+        }
+        $trouves = @()
+        foreach ($ligne in ($reponse -split "`r?`n")) {
+            $m = [regex]::Match($ligne.Trim(), '(?<![0-9])90[0-9]{5,6}(?![0-9])')
+            if ($m.Success -and $trouves -notcontains $m.Value) { $trouves += $m.Value }
+        }
+        return $trouves
+    } catch {
+        Write-Log "WARN  Detection multi-BC : $($_.Exception.Message)"
+        return @()
+    }
+}
+
 function Get-ItemsFournisseur {
-    param([string]$CheminPDF, [string]$NomFournisseur = "")
+    # $BCCible : renseigne uniquement quand un PDF contient plusieurs accuses
+    # de reception colles bout a bout (voir Get-NumerosBCDansPDF). Restreint
+    # l'extraction aux lignes d'un seul bon de commande.
+    param([string]$CheminPDF, [string]$NomFournisseur = "", [string]$BCCible = "")
     $dictInfo = Get-DictionnaireFournisseurs
     $correctionsTexte = Get-CorrectionsUtilisateur $NomFournisseur
     $b64 = ConvertTo-Base64File $CheminPDF
@@ -945,7 +995,14 @@ function Get-ItemsFournisseur {
     $prompt = @"
 Tu es expert en verification de commandes industrielles pour Gromec Inc.
 Lis ce bon de confirmation fournisseur et extrais TOUS les articles.
+$(if ($BCCible -ne "") { @"
 
+RESTRICTION IMPORTANTE: ce document contient PLUSIEURS accuses de reception
+pour des bons de commande Gromec differents. Tu ne dois extraire QUE les
+lignes du bon de commande $BCCible et IGNORER completement les lignes des
+autres bons de commande. Le 5e champ de la ligne FOURNISSEUR doit etre $BCCible.
+
+"@ })
 DICTIONNAIRE PAR FOURNISSEUR:
 $($dictInfo.Dict)
 
@@ -2207,7 +2264,11 @@ function Get-LignesConfirmeesAnterieurement {
 }
 
 function Invoke-TraiterComparaison {
-    param($Namespace, $MailConfirmation, [string]$NumeroBCOverride = "", [string]$HistoriqueId = "", [Nullable[bool]]$VerifierCorps = $null, [bool]$ForcerTraitement = $false)
+    # $BCFiltrePDF : distinct de $NumeroBCOverride. Rempli uniquement par la
+    # boucle multi-BC ci-dessous, pour restreindre l'extraction PDF a un seul
+    # bon de commande. Le chemin de re-tentative manuelle du dashboard ne le
+    # fournit pas, et garde donc son comportement d'origine.
+    param($Namespace, $MailConfirmation, [string]$NumeroBCOverride = "", [string]$HistoriqueId = "", [Nullable[bool]]$VerifierCorps = $null, [bool]$ForcerTraitement = $false, [string]$BCFiltrePDF = "")
 
     $sujet = $MailConfirmation.Subject
     $expediteur = (Get-AdresseSMTP $MailConfirmation)
@@ -2455,8 +2516,35 @@ function Invoke-TraiterComparaison {
             return
         }
 
+        # --- PDF contenant plusieurs accuses de reception (ex: Aalberts) ---
+        # Certains fournisseurs collent plusieurs accuses dans un seul PDF,
+        # un par bon de commande. L'extraction ne sait traiter qu'un BC a la
+        # fois : on relance donc le traitement complet une fois par BC, ce qui
+        # produit une entree Firebase (et une pastille) par commande.
+        # La boucle ne s'arme que sur l'appel initial : les appels relances
+        # fournissent $NumeroBCOverride, ce qui exclut toute recursion infinie.
+        # Elle ne s'arme pas non plus sur une re-tentative du dashboard
+        # ($HistoriqueId rempli), qui vise une entree Firebase precise et
+        # deja existante : la scinder laisserait cette entree orpheline.
+        if ($NumeroBCOverride -eq "" -and $HistoriqueId -eq "" -and (Test-FournisseurPdfMultiBC $expediteur)) {
+            $bcsPdf = @(Get-NumerosBCDansPDF $cheminConfirmation)
+            if ($bcsPdf.Count -gt 1) {
+                Write-Log "INFO  PDF multi-BC detecte ($($bcsPdf -join ', ')) -- traitement separe par commande."
+                Write-Audit "PDF multi-BC" "Expediteur: $expediteur`nBC detectes: $($bcsPdf -join ', ')"
+                Remove-Item $cheminConfirmation -Force -ErrorAction SilentlyContinue
+                foreach ($bcPdf in $bcsPdf) {
+                    try {
+                        Invoke-TraiterComparaison $Namespace $MailConfirmation $bcPdf "" -VerifierCorps $false -ForcerTraitement $ForcerTraitement -BCFiltrePDF $bcPdf
+                    } catch {
+                        Write-Log "ERREUR Traitement BC $bcPdf (PDF multi-BC) : $($_.Exception.Message)"
+                    }
+                }
+                return
+            }
+        }
+
         # --- Extraction fournisseur (1ere tentative) ---
-        $resFourn = Get-ItemsFournisseur $cheminConfirmation
+        $resFourn = Get-ItemsFournisseur $cheminConfirmation "" $BCFiltrePDF
         $itemsFourn = @($resFourn.Items)
         $nomFourn = $resFourn.NomFournisseur
         $devise = $resFourn.Devise
@@ -2466,7 +2554,7 @@ function Invoke-TraiterComparaison {
         if ($itemsFourn.Count -eq 0) {
             $ajoute = Invoke-ProposerFournisseur $cheminConfirmation
             if ($ajoute) {
-                $resFourn = Get-ItemsFournisseur $cheminConfirmation
+                $resFourn = Get-ItemsFournisseur $cheminConfirmation "" $BCFiltrePDF
                 $itemsFourn = @($resFourn.Items)
                 $nomFourn = $resFourn.NomFournisseur
                 $devise = $resFourn.Devise
