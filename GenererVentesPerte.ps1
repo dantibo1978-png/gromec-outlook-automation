@@ -238,6 +238,7 @@ Private Const LOG_PATH As String = "U:\GromecOutlook\VentesPerte.log"
 Private Const NB_COLS As Long = 27   ' colonnes K (% profit voulu) et T (% marge) = saisie, vides au chargement
 Private Const COL_KEY As Long = 40    ' colonne cachee = cle de ligne (Source|Article|Liste|Client) pour detecter un tri
 Private Const COL_ORIG As Long = 41   ' colonnes cachees 41-42 = originaux F-G, 43 = S (prix net), 44 = I (prix vente)
+Private Const COL_SPLN As Long = 45   ' colonne cachee = LINENUM du prix special (SPP1/SPP2), vide pour OSPP/ITM1
 Private Const ROW_HDR As Long = 5
 Private Const LISTE_FOURN As Long = 2   ' liste de prix = prix fournisseur
 Private Const COL_TMP As Long = 30      ' colonnes temporaires 30-33 (sources de cout brutes)
@@ -486,7 +487,7 @@ Private Function AjouterResultats(co As Object, sql As String, src As String, ws
     AjouterResultats = n
     If n = 0 Then Exit Function
 
-    Dim arr() As Variant: ReDim arr(1 To n, 1 To COL_TMP + 3)
+    Dim arr() As Variant: ReDim arr(1 To n, 1 To COL_SPLN)
     Dim r As Long, prix As Double, cout As Double, dern As Double, q As Variant
     For r = 1 To n
         prix = Num(GF(rs, "Prix"))
@@ -508,6 +509,8 @@ Private Function AjouterResultats(co As Object, sql As String, src As String, ws
         If IsNumeric(q) And Txt(q) <> "" Then arr(r, 17) = CDbl(q) Else arr(r, 17) = ""
         arr(r, 18) = Txt(GF(rs, "Devise"))
         arr(r, 9) = prix
+        q = GF(rs, "LINENUM")
+        If IsNumeric(q) And Txt(q) <> "" Then arr(r, COL_SPLN) = CLng(q) Else arr(r, COL_SPLN) = ""
         ' Sources de cout brutes (traitees par FinaliserCouts)
         arr(r, COL_TMP) = cout
         arr(r, COL_TMP + 1) = Num(GF(rs, "DernAchat"))
@@ -522,7 +525,7 @@ Private Function AjouterResultats(co As Object, sql As String, src As String, ws
         End If
     Next r
 
-    ws.Range(ws.Cells(nextRow, 1), ws.Cells(nextRow + n - 1, COL_TMP + 3)).Value = arr
+    ws.Range(ws.Cells(nextRow, 1), ws.Cells(nextRow + n - 1, COL_SPLN)).Value = arr
     nextRow = nextRow + n
 End Function
 
@@ -597,7 +600,7 @@ Private Sub LancerAnalyse(ws As Worksheet, parArticle As Boolean, Optional silen
     If ws.AutoFilterMode Then ws.AutoFilterMode = False
     Dim lr As Long: lr = ws.Cells(ws.Rows.Count, 1).End(xlUp).Row
     If lr > ROW_HDR Then
-        ws.Range(ws.Cells(ROW_HDR + 1, 1), ws.Cells(lr, COL_ORIG + 3)).ClearContents
+        ws.Range(ws.Cells(ROW_HDR + 1, 1), ws.Cells(lr, COL_SPLN)).ClearContents
         ws.Range(ws.Cells(ROW_HDR + 1, 1), ws.Cells(lr, NB_COLS)).Interior.ColorIndex = xlNone
         ws.Range(ws.Cells(ROW_HDR + 1, 1), ws.Cells(lr, NB_COLS)).Font.Bold = False
         ws.Range(ws.Cells(ROW_HDR + 1, 1), ws.Cells(lr, NB_COLS)).IndentLevel = 0
@@ -659,7 +662,7 @@ Private Sub LancerAnalyse(ws As Worksheet, parArticle As Boolean, Optional silen
 
     ' 3) Prix speciaux par periode (SPP1, non expires)
     sql = "SELECT" & selItem & ", x.""CardCode"", c.""CardName"", x.""ListNum"", l.""ListName"", x.""FromDate"", x.""ToDate""," & _
-          " x.""Currency"" AS ""Devise"", x.""Price"" AS ""Prix""" & _
+          " x.""LINENUM"", x.""Currency"" AS ""Devise"", x.""Price"" AS ""Prix""" & _
           " FROM ""SPP1"" x" & joinItem & _
           " LEFT JOIN ""OCRD"" c ON c.""CardCode"" = x.""CardCode""" & _
           " LEFT JOIN ""OPLN"" l ON l.""ListNum"" = x.""ListNum""" & _
@@ -669,7 +672,7 @@ Private Sub LancerAnalyse(ws As Worksheet, parArticle As Boolean, Optional silen
 
     ' 4) Prix speciaux par quantite (SPP2, periode non expiree)
     sql = "SELECT" & selItem & ", x.""CardCode"", c.""CardName"", d.""ListNum"", l.""ListName"", d.""FromDate"", d.""ToDate""," & _
-          " x.""Amount"" AS ""Qte"", x.""Currency"" AS ""Devise"", x.""Price"" AS ""Prix""" & _
+          " x.""SPP1LNum"" AS ""LINENUM"", x.""Amount"" AS ""Qte"", d.""Currency"" AS ""Devise"", x.""Price"" AS ""Prix""" & _
           " FROM ""SPP2"" x" & _
           " JOIN ""SPP1"" d ON d.""ItemCode"" = x.""ItemCode"" AND d.""CardCode"" = x.""CardCode"" AND d.""LINENUM"" = x.""SPP1LNum""" & _
           joinItem & _
@@ -738,9 +741,10 @@ Private Sub LancerAnalyse(ws As Worksheet, parArticle As Boolean, Optional silen
         Next r
         ws.Range(ws.Cells(ROW_HDR + 1, COL_KEY), ws.Cells(lastRow, COL_KEY)).Value = cles
         ws.Range(ws.Cells(ROW_HDR, COL_KEY), ws.Cells(ROW_HDR, COL_ORIG + 3)).Value = Array("cle", "orig F", "orig G", "orig S", "orig I")
-        ws.Range(ws.Cells(1, COL_KEY), ws.Cells(1, COL_ORIG + 3)).EntireColumn.Hidden = True
+        ws.Cells(ROW_HDR, COL_SPLN).Value = "LINENUM"
+        ws.Range(ws.Cells(1, COL_KEY), ws.Cells(1, COL_SPLN)).EntireColumn.Hidden = True
         ' Filtre/tri sur tout le tableau, colonnes cachees incluses (elles suivent le tri)
-        ws.Range(ws.Cells(ROW_HDR, 1), ws.Cells(lastRow, COL_ORIG + 3)).AutoFilter
+        ws.Range(ws.Cells(ROW_HDR, 1), ws.Cells(lastRow, COL_SPLN)).AutoFilter
     End If
 
     ws.Cells(4, 1).Value = IIf(parArticle, total & " prix (" & nMin & " sous profit min " & pct & "%)", total & " prix sous cout +" & pct & "%") & "  |  Listes: " & n1 & "  Speciaux: " & n2 & _
@@ -920,7 +924,7 @@ End Sub
 Private Function FinaliserCouts(co As Object, ws As Worksheet, r1 As Long, r2 As Long, Optional garderTout As Boolean = False, Optional baseCout As String = "Auto") As Long
     If r2 < r1 Then Exit Function
     Dim n As Long: n = r2 - r1 + 1
-    Dim data As Variant: data = ws.Range(ws.Cells(r1, 1), ws.Cells(r2, COL_TMP + 3)).Value
+    Dim data As Variant: data = ws.Range(ws.Cells(r1, 1), ws.Cells(r2, COL_SPLN)).Value
     Dim d As Object: Set d = CreateObject("Scripting.Dictionary")
     Dim dv As Object: Set dv = CreateObject("Scripting.Dictionary")   ' ventes 12 mois (qte) par article
     Dim i As Long, j As Long, c As Long, lot As String, nb As Long, rs As Object, cnt As Long
@@ -975,7 +979,7 @@ Private Function FinaliserCouts(co As Object, ws As Worksheet, r1 As Long, r2 As
     Next i
 
     ' Choix du cout + filtre
-    Dim out() As Variant: ReDim out(1 To n, 1 To COL_TMP + 3)
+    Dim out() As Variant: ReDim out(1 To n, 1 To COL_SPLN)
     Dim k As Long, prix As Double, moy As Double, ach As Double, dAch As Variant, pf As Double, dPf As Variant
     Dim cout As Double, srcC As String, dC As Variant
     For i = 1 To n
@@ -1022,6 +1026,7 @@ Private Function FinaliserCouts(co As Object, ws As Worksheet, r1 As Long, r2 As
             For c = 1 To NB_COLS
                 out(k, c) = data(i, c)
             Next c
+            out(k, COL_SPLN) = data(i, COL_SPLN)
             out(k, 21) = cout
             out(k, 22) = srcC
             If IsDate(dC) Then out(k, 23) = CDate(dC) Else out(k, 23) = ""
@@ -1034,8 +1039,8 @@ Private Function FinaliserCouts(co As Object, ws As Worksheet, r1 As Long, r2 As
     Next i
 
     ' Reecrire : lignes gardees en haut, le reste efface (colonnes temporaires incluses)
-    ws.Range(ws.Cells(r1, 1), ws.Cells(r2, COL_TMP + 3)).ClearContents
-    If k > 0 Then ws.Range(ws.Cells(r1, 1), ws.Cells(r1 + k - 1, COL_TMP + 3)).Value = out
+    ws.Range(ws.Cells(r1, 1), ws.Cells(r2, COL_SPLN)).ClearContents
+    If k > 0 Then ws.Range(ws.Cells(r1, 1), ws.Cells(r1 + k - 1, COL_SPLN)).Value = out
     ws.Range(ws.Cells(r1, COL_TMP), ws.Cells(r2, COL_TMP + 3)).ClearContents
     FinaliserCouts = k
 End Function
@@ -1559,6 +1564,8 @@ Private Sub AppliquerModifs(ws As Worksheet, avecCascade As Boolean)
     Dim art As String, liste As Long, lie As Variant, fac As Variant, pn As String, pv As Variant, pctI As Variant, avecPct As Boolean
     Dim erreurs As String, ignores As Long, resumeTxt As String
     ReDim ops(1 To 8, 1 To lastRow)   ' 7 = % profit voulu (si facteur a calculer avec le prix de base SAP), 8 = cout retenu
+    Dim spOps() As Variant, nbSp As Long, spSrc As String
+    ReDim spOps(1 To 6, 1 To lastRow)  ' 1=article, 2=client, 3=table (OSPP/SPP1/SPP2), 4=LINENUM/SPP1LNum, 5=nouveau prix, 6=Amount(SPP2)
 
     ' Verifier que les lignes n'ont pas ete deplacees (tri) par rapport aux originaux caches
     For r = ROW_HDR + 1 To lastRow
@@ -1575,7 +1582,32 @@ Private Sub AppliquerModifs(ws As Worksheet, avecCascade As Boolean)
            Different(ws.Cells(r, 19).Value2, ws.Cells(r, COL_ORIG + 2).Value2) Or _
            Different(ws.Cells(r, 9).Value2, ws.Cells(r, COL_ORIG + 3).Value2) Then
 
-            If CStr(ws.Cells(r, 1).Value) <> "Liste de prix" Then
+            spSrc = CStr(ws.Cells(r, 1).Value)
+            If spSrc = "Prix special" Or spSrc = "Special periode" Or spSrc = "Special quantite" Then
+                ' Prix speciaux : seul le prix (I) peut etre modifie
+                If Not Different(ws.Cells(r, 9).Value2, ws.Cells(r, COL_ORIG + 3).Value2) Then
+                    ignores = ignores + 1
+                Else
+                    pv = ws.Cells(r, 9).Value
+                    If Not IsNumeric(pv) Or Trim(CStr(pv)) = "" Or CDbl(pv) <= 0 Then
+                        erreurs = erreurs & vbCrLf & "Ligne " & r & ": Prix vente (I) invalide ou <= 0"
+                    Else
+                        nbSp = nbSp + 1
+                        spOps(1, nbSp) = CStr(ws.Cells(r, 3).Value)
+                        spOps(2, nbSp) = CStr(ws.Cells(r, 13).Value)
+                        Select Case spSrc
+                            Case "Prix special": spOps(3, nbSp) = "OSPP"
+                            Case "Special periode": spOps(3, nbSp) = "SPP1"
+                            Case "Special quantite": spOps(3, nbSp) = "SPP2"
+                        End Select
+                        spOps(4, nbSp) = ws.Cells(r, COL_SPLN).Value
+                        spOps(5, nbSp) = CDbl(pv)
+                        If spOps(3, nbSp) = "SPP2" Then spOps(6, nbSp) = ws.Cells(r, 17).Value
+                        If nbSp <= 25 Then resumeTxt = resumeTxt & vbCrLf & spOps(1, nbSp) & "  " & spSrc & _
+                            " " & spOps(2, nbSp) & " -> " & Format(CDbl(pv), "0.00")
+                    End If
+                End If
+            ElseIf spSrc <> "Liste de prix" Then
                 ignores = ignores + 1
             Else
                 art = CStr(ws.Cells(r, 3).Value)
@@ -1636,16 +1668,16 @@ Private Sub AppliquerModifs(ws As Worksheet, avecCascade As Boolean)
     Next r
 
     If erreurs <> "" Then MsgBox "Corriger avant d'appliquer:" & erreurs, vbExclamation: Exit Sub
-    If nb = 0 Then
-        MsgBox "Aucune modification detectee dans F-G-I-S (lignes 'Liste de prix')." & _
-            IIf(ignores > 0, vbCrLf & ignores & " modif(s) sur prix speciaux ignoree(s).", ""), vbInformation
+    If nb = 0 And nbSp = 0 Then
+        MsgBox "Aucune modification detectee.", vbInformation
         Exit Sub
     End If
-    If nb > 25 Then resumeTxt = resumeTxt & vbCrLf & "... et " & (nb - 25) & " autres"
-    If MsgBox(nb & " prix a modifier dans SAP:" & resumeTxt & vbCrLf & vbCrLf & _
+    Dim totalMod As Long: totalMod = nb + nbSp
+    If totalMod > 25 Then resumeTxt = resumeTxt & vbCrLf & "... et " & (totalMod - 25) & " autres"
+    If MsgBox(totalMod & " prix a modifier dans SAP (" & nb & " listes, " & nbSp & " speciaux):" & resumeTxt & vbCrLf & vbCrLf & _
               "Prix Net N = prix recalcule (prix liste de base x facteur)." & vbCrLf & _
-              "Prix Net Y = Lie a 0, Facteur 0, prix = colonne I." & _
-              IIf(ignores > 0, vbCrLf & ignores & " modif(s) sur prix speciaux ignoree(s).", "") & vbCrLf & vbCrLf & _
+              "Prix Net Y = Lie a 0, Facteur 0, prix = colonne I." & vbCrLf & _
+              "Prix speciaux = prix modifie directement." & vbCrLf & vbCrLf & _
               "CONFIRMER?", vbYesNo + vbQuestion, "Modifier SAP") <> vbYes Then Exit Sub
 
     Application.StatusBar = "Connexion SAP..."
@@ -1725,6 +1757,44 @@ LigneSuivante:
         On Error GoTo 0
         Set rsU = Nothing
     Next k
+
+    ' Prix speciaux (OSPP / SPP1 / SPP2)
+    Dim okSp As Long, spTable As String, spArt As String, spCli As String, spLn As Variant, spPrix As String, spW As String
+    For k = 1 To nbSp
+        spTable = CStr(spOps(3, k))
+        spArt = CStr(spOps(1, k))
+        spCli = CStr(spOps(2, k))
+        spLn = spOps(4, k)
+        spPrix = Trim(Str(spOps(5, k)))
+        Application.StatusBar = "Prix special " & k & "/" & nbSp & " - " & spArt & " " & spCli
+        On Error Resume Next
+        ' Sauver ancien prix
+        spW = " WHERE ""ItemCode"" = '" & Replace(spArt, "'", "''") & "' AND ""CardCode"" = '" & Replace(spCli, "'", "''") & "'"
+        If spTable = "SPP1" Then
+            spW = spW & " AND ""LINENUM"" = " & CLng(spLn)
+        ElseIf spTable = "SPP2" Then
+            spW = spW & " AND ""SPP1LNum"" = " & CLng(spLn) & " AND ""Amount"" = " & Trim(Str(CDbl(spOps(6, k))))
+        End If
+        Set rsU = RunQuery(co, "SELECT ""Price"" FROM """ & spTable & """" & spW)
+        If RC(rsU) > 0 Then
+            fU.WriteLine "SP:" & spTable & vbTab & spArt & vbTab & spCli & vbTab & _
+                IIf(IsNumeric(spLn) And Trim(CStr(spLn)) <> "", CLng(spLn), "") & vbTab & _
+                IIf(spTable = "SPP2", Trim(Str(CDbl(spOps(6, k)))), "") & vbTab & Trim(Str(Num(GF(rsU, "Price"))))
+        End If
+        ' Modifier le prix
+        Set rsU = co.GetBusinessObject(300)
+        CallByName rsU, "DoQuery", VbMethod, "UPDATE """ & spTable & """ SET ""Price"" = ROUND(" & spPrix & ", 2)" & spW
+        If Err.Number <> 0 Then
+            ko = ko & vbCrLf & spArt & " " & spTable & " " & spCli & ": " & Err.Description
+            WriteLog "MODIF SP ERREUR " & spArt & " " & spTable & " " & spCli & ": " & Err.Description
+            Err.Clear
+        Else
+            okSp = okSp + 1
+            WriteLog "MODIF SP " & spArt & " " & spTable & " " & spCli & " ln=" & CStr(spLn) & " prix=" & spPrix
+        End If
+        On Error GoTo 0
+        Set rsU = Nothing
+    Next k
     fU.Close
 
     On Error Resume Next
@@ -1732,7 +1802,7 @@ LigneSuivante:
     On Error GoTo 0
     Application.StatusBar = False
 
-    MsgBox ok & " prix modifies dans SAP." & vbCrLf & _
+    MsgBox ok & " prix de listes modifies, " & okSp & " prix speciaux modifies." & vbCrLf & _
         IIf(avecCascade, nCasc & " liste(s) liee(s) : prix recalcule (Lie a et facteur inchanges).", "Seule la liste de chaque ligne a ete modifiee (listes liees non touchees).") & _
         IIf(mSkipManuel > 0, vbCrLf & mSkipManuel & " liste(s) liee(s) en prix manuel non touchee(s).", "") & _
         IIf(ko <> "", vbCrLf & vbCrLf & "Erreurs:" & ko, "") & vbCrLf & vbCrLf & _
@@ -1877,21 +1947,37 @@ Public Sub AnnulerDerniereModif()
     Dim co As Object: Set co = ConnectSAP()
     If co Is Nothing Then Application.StatusBar = False: Exit Sub
 
-    Dim i As Long, c() As String, ok As Long, ko As String
+    Dim i As Long, c() As String, ok As Long, ko As String, spTbl As String, spW As String
     ' Ordre inverse : la 1re valeur sauvegardee d'une ligne (l'originale) est appliquee en dernier
     For i = n To 1 Step -1
         c = Split(lignes(i), vbTab)
         Application.StatusBar = "Restauration " & (n - i + 1) & "/" & n
         On Error Resume Next
-        RunQuery co, "UPDATE ""ITM1"" SET ""BasePLNum"" = " & CLng(Val(c(2))) & ", ""Factor"" = " & Trim(Str(Val(c(3)))) & _
-            ", ""Ovrwritten"" = '" & IIf(c(4) = "Y", "Y", "N") & "', ""Price"" = " & Trim(Str(Val(c(5)))) & _
-            " WHERE ""ItemCode"" = '" & Replace(c(0), "'", "''") & "' AND ""PriceList"" = " & CLng(Val(c(1)))
-        If Err.Number <> 0 Then
-            ko = ko & vbCrLf & c(0) & " liste " & c(1) & ": " & Err.Description
-            Err.Clear
+        If Left(c(0), 3) = "SP:" Then
+            ' Prix special : SP:TABLE \t article \t client \t linenum \t (vide) \t prix
+            spTbl = Mid(c(0), 4)
+            spW = " WHERE ""ItemCode"" = '" & Replace(c(1), "'", "''") & "' AND ""CardCode"" = '" & Replace(c(2), "'", "''") & "'"
+            If spTbl = "SPP1" And c(3) <> "" Then spW = spW & " AND ""LINENUM"" = " & CLng(Val(c(3)))
+            If spTbl = "SPP2" And c(3) <> "" Then spW = spW & " AND ""SPP1LNum"" = " & CLng(Val(c(3))) & " AND ""Amount"" = " & Trim(Str(Val(c(4))))
+            RunQuery co, "UPDATE """ & spTbl & """ SET ""Price"" = " & Trim(Str(Val(c(5)))) & spW
+            If Err.Number <> 0 Then
+                ko = ko & vbCrLf & c(1) & " " & spTbl & " " & c(2) & ": " & Err.Description
+                Err.Clear
+            Else
+                ok = ok + 1
+                WriteLog "ANNULE SP " & c(1) & " " & spTbl & " " & c(2) & " ln=" & c(3) & " prix=" & c(5)
+            End If
         Else
-            ok = ok + 1
-            WriteLog "ANNULE " & c(0) & " liste " & c(1) & " -> lie=" & c(2) & " fac=" & c(3) & " net=" & c(4) & " prix=" & c(5)
+            RunQuery co, "UPDATE ""ITM1"" SET ""BasePLNum"" = " & CLng(Val(c(2))) & ", ""Factor"" = " & Trim(Str(Val(c(3)))) & _
+                ", ""Ovrwritten"" = '" & IIf(c(4) = "Y", "Y", "N") & "', ""Price"" = " & Trim(Str(Val(c(5)))) & _
+                " WHERE ""ItemCode"" = '" & Replace(c(0), "'", "''") & "' AND ""PriceList"" = " & CLng(Val(c(1)))
+            If Err.Number <> 0 Then
+                ko = ko & vbCrLf & c(0) & " liste " & c(1) & ": " & Err.Description
+                Err.Clear
+            Else
+                ok = ok + 1
+                WriteLog "ANNULE " & c(0) & " liste " & c(1) & " -> lie=" & c(2) & " fac=" & c(3) & " net=" & c(4) & " prix=" & c(5)
+            End If
         End If
         On Error GoTo 0
     Next i
@@ -2027,20 +2113,21 @@ Private Sub Worksheet_Change(ByVal Target As Range)
         End If
     End If
 
-    ' 4) Prix vente (I) -> Facteur (G) = prix / base (si pas net), Profit % (J)
+    ' 4) Prix vente (I) -> Facteur (G) = prix / base (si Liste de prix et pas net), Profit % (J) toujours
     Set zone = Application.Intersect(Target, Me.Range("I6:I100000"))
     If Not zone Is Nothing Then
         If zone.Cells.Count <= 5000 Then
             For Each c In zone.Cells
                 r = c.Row
-                If Trim(CStr(Me.Cells(r, 3).Value)) <> "" And CStr(Me.Cells(r, 1).Value) = "Liste de prix" _
-                   And IsNumeric(c.Value2) And Trim(CStr(c.Value2)) <> "" Then
+                If Trim(CStr(Me.Cells(r, 3).Value)) <> "" And IsNumeric(c.Value2) And Trim(CStr(c.Value2)) <> "" Then
                     pxV = CDbl(c.Value2)
-                    base = 0
-                    If IsNumeric(Me.Cells(r, 8).Value2) And Trim(CStr(Me.Cells(r, 8).Value2)) <> "" Then base = CDbl(Me.Cells(r, 8).Value2)
-                    If base > 0 And UCase(Trim(CStr(Me.Cells(r, 19).Value2))) <> "Y" Then
-                        Me.Cells(r, 7).Value = Round(pxV / base, 4)
-                        HiliteCell r, 7
+                    If CStr(Me.Cells(r, 1).Value) = "Liste de prix" Then
+                        base = 0
+                        If IsNumeric(Me.Cells(r, 8).Value2) And Trim(CStr(Me.Cells(r, 8).Value2)) <> "" Then base = CDbl(Me.Cells(r, 8).Value2)
+                        If base > 0 And UCase(Trim(CStr(Me.Cells(r, 19).Value2))) <> "Y" Then
+                            Me.Cells(r, 7).Value = Round(pxV / base, 4)
+                            HiliteCell r, 7
+                        End If
                     End If
                     cout = 0
                     If IsNumeric(Me.Cells(r, 21).Value2) And Trim(CStr(Me.Cells(r, 21).Value2)) <> "" Then cout = CDbl(Me.Cells(r, 21).Value2)
